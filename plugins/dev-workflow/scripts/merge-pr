@@ -83,7 +83,9 @@ def verify_merge_subject(
 def merge_pr(subject: str, body: str, branch_name: str) -> None:
     """Merge the PR and clean up branches."""
     gh("pr", "merge", "--merge", "--subject", subject, "--body", body)
-    git("push", "origin", "--delete", branch_name, retcode=None)
+    git(
+        "push", "origin", "--delete", branch_name, retcode=None
+    )  # Ignore if already deleted
     git("switch", "main")
     git("pull", "--ff-only")
     git("branch", "-d", branch_name)
