@@ -1,0 +1,93 @@
+#!/usr/bin/env -S uv run --quiet --script
+# /// script
+# dependencies = ["click", "plumbum"]
+# ///
+"""
+Merge the current PR using GitHub CLI, delete the remote branch,
+switch to main, pull the latest changes, and delete the local branch.
+"""
+
+import sys
+from pathlib import Path
+
+import click
+from plumbum import ProcessExecutionError
+from plumbum.cmd import gh, git
+
+
+@click.command()
+@click.option(
+    "--skip-check",
+    is_flag=True,
+    help="Skip verification that merge.txt matches current PR",
+)
+def main(skip_check: bool) -> None:
+    """Merge current PR and clean up branches."""
+    try:
+        # Ensure we're in a git repo and get the current branch name
+        branch_name = git("branch", "--show-current").strip()
+        if branch_name in ("main", "master"):
+            print("Error: Cannot run this on main/master branch", file=sys.stderr)
+            sys.exit(1)
+        # Ensure gh is authenticated, PR exists, and get PR number
+        pr_number = gh("pr", "view", "--json", "number", "--jq", ".number").strip()
+        subject, body = read_merge_txt()
+        verify_merge_subject(subject, pr_number, branch_name, skip_check)
+        merge_pr(subject, body, branch_name)
+
+    except ProcessExecutionError as e:
+        print(f"Error: {e}", file=sys.stderr)
+        sys.exit(1)
+
+
+def read_merge_txt() -> tuple[str, str]:
+    """Read merge.txt and return (subject, body)."""
+    merge_file = Path("merge.txt")
+    if not merge_file.exists():
+        print("Error: merge.txt not found", file=sys.stderr)
+        sys.exit(1)
+
+    content = merge_file.read_text()
+    lines = content.splitlines(keepends=True)
+
+    if not lines:
+        print("Error: merge.txt is empty", file=sys.stderr)
+        sys.exit(1)
+
+    subject = lines[0].rstrip("\n")
+    body = "".join(lines[1:]) if len(lines) > 1 else ""
+
+    return subject, body
+
+
+def verify_merge_subject(
+    subject: str, pr_number: str, branch_name: str, skip_check: bool
+) -> None:
+    """Verify the merge.txt subject matches the expected format."""
+    expected_subject = f"PR #{pr_number} {branch_name}"
+
+    if subject != expected_subject:
+        print(
+            "Warning: merge.txt subject line does not match current PR", file=sys.stderr
+        )
+        print(f"  Expected: {expected_subject}", file=sys.stderr)
+        print(f"  Found:    {subject}", file=sys.stderr)
+
+        if not skip_check:
+            print("  Use --skip-check to override this check", file=sys.stderr)
+            sys.exit(1)
+
+        print("  Proceeding anyway (--skip-check)", file=sys.stderr)
+
+
+def merge_pr(subject: str, body: str, branch_name: str) -> None:
+    """Merge the PR and clean up branches."""
+    gh("pr", "merge", "--merge", "--subject", subject, "--body", body)
+    git("push", "origin", "--delete", branch_name, retcode=None)
+    git("switch", "main")
+    git("pull", "--ff-only")
+    git("branch", "-d", branch_name)
+
+
+if __name__ == "__main__":
+    main()
