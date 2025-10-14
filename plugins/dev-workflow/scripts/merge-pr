@@ -25,38 +25,48 @@ def main(skip_check: bool) -> None:
     """Merge current PR and clean up branches."""
     try:
         # Ensure we're in a git repo and get the current branch name
+        print("→ Checking current branch...")
         branch_name = git("branch", "--show-current").strip()
         if branch_name in ("main", "master"):
-            print("Error: Cannot run this on main/master branch", file=sys.stderr)
+            print("✗ Error: Cannot run this on main/master branch", file=sys.stderr)
             sys.exit(1)
+        print(f"  Branch: {branch_name}")
+
         # Ensure gh is authenticated, PR exists, and get PR number
+        print("→ Getting PR information...")
         pr_number = gh("pr", "view", "--json", "number", "--jq", ".number").strip()
+        print(f"  PR #{pr_number}")
+
         subject, body = read_merge_txt()
         verify_merge_subject(subject, pr_number, branch_name, skip_check)
         merge_pr(subject, body, branch_name)
 
+        print("✓ Successfully merged PR and cleaned up branches")
+
     except ProcessExecutionError as e:
-        print(f"Error: {e}", file=sys.stderr)
+        print(f"✗ Error: {e}", file=sys.stderr)
         sys.exit(1)
 
 
 def read_merge_txt() -> tuple[str, str]:
     """Read merge.txt and return (subject, body)."""
+    print("→ Reading merge.txt...")
     merge_file = Path("merge.txt")
     if not merge_file.exists():
-        print("Error: merge.txt not found", file=sys.stderr)
+        print("✗ Error: merge.txt not found", file=sys.stderr)
         sys.exit(1)
 
     content = merge_file.read_text()
     lines = content.splitlines(keepends=True)
 
     if not lines:
-        print("Error: merge.txt is empty", file=sys.stderr)
+        print("✗ Error: merge.txt is empty", file=sys.stderr)
         sys.exit(1)
 
     subject = lines[0].rstrip("\n")
     body = "".join(lines[1:]) if len(lines) > 1 else ""
 
+    print(f"  Subject: {subject}")
     return subject, body
 
 
@@ -64,31 +74,48 @@ def verify_merge_subject(
     subject: str, pr_number: str, branch_name: str, skip_check: bool
 ) -> None:
     """Verify the merge.txt subject matches the expected format."""
+    print("→ Verifying merge subject...")
     expected_subject = f"PR #{pr_number} {branch_name}"
 
     if subject != expected_subject:
         print(
-            "Warning: merge.txt subject line does not match current PR", file=sys.stderr
+            "⚠ Warning: merge.txt subject line does not match current PR", file=sys.stderr
         )
         print(f"  Expected: {expected_subject}", file=sys.stderr)
         print(f"  Found:    {subject}", file=sys.stderr)
 
         if not skip_check:
-            print("  Use --skip-check to override this check", file=sys.stderr)
+            print("✗ Use --skip-check to override this check", file=sys.stderr)
             sys.exit(1)
 
         print("  Proceeding anyway (--skip-check)", file=sys.stderr)
+    else:
+        print("  Subject matches PR")
 
 
 def merge_pr(subject: str, body: str, branch_name: str) -> None:
     """Merge the PR and clean up branches."""
+    print("→ Merging PR...")
     gh("pr", "merge", "--merge", "--subject", subject, "--body", body)
+    print("  PR merged")
+
+    print("→ Deleting remote branch...")
     git(
         "push", "origin", "--delete", branch_name, retcode=None
     )  # Ignore if already deleted
+    print(f"  Deleted origin/{branch_name}")
+
+    print("→ Switching to main branch...")
     git("switch", "main")
+    print("  Switched to main")
+
+    print("→ Pulling latest changes...")
     git("pull", "--ff-only")
+    print("  Updated main branch")
+
+    print("→ Deleting local branch...")
     git("branch", "-d", branch_name)
+    print(f"  Deleted {branch_name}")
 
 
 if __name__ == "__main__":
