@@ -3,8 +3,8 @@
 # dependencies = ["click", "plumbum"]
 # ///
 """
-Merge the current PR using GitHub CLI, delete the remote branch,
-switch to main, pull the latest changes, and delete the local branch.
+Merge the current PR using GitHub CLI, optionally delete the remote branch,
+switch to main, pull the latest changes, and optionally delete the local branch.
 """
 
 import sys
@@ -21,7 +21,13 @@ from plumbum.cmd import gh, git
     is_flag=True,
     help="Skip verification that merge.txt matches current PR",
 )
-def main(skip_check: bool) -> None:
+@click.option(
+    "-p",
+    "--preserve-branch",
+    is_flag=True,
+    help="Do not delete the remote or local branch after merging",
+)
+def main(skip_check: bool, preserve_branch: bool) -> None:
     """Merge current PR and clean up branches."""
     try:
         # Ensure we're in a git repo and get the current branch name
@@ -39,7 +45,7 @@ def main(skip_check: bool) -> None:
 
         subject, body = read_merge_txt()
         verify_merge_subject(subject, pr_number, branch_name, skip_check)
-        merge_pr(subject, body, branch_name)
+        merge_pr(subject, body, branch_name, preserve_branch)
 
         print("✓ Successfully merged PR and cleaned up branches")
 
@@ -93,17 +99,16 @@ def verify_merge_subject(
         print("  Subject matches PR")
 
 
-def merge_pr(subject: str, body: str, branch_name: str) -> None:
+def merge_pr(subject: str, body: str, branch_name: str, preserve_branch: bool) -> None:
     """Merge the PR and clean up branches."""
     print("→ Merging PR...")
     gh("pr", "merge", "--merge", "--subject", subject, "--body", body)
     print("  PR merged")
 
-    print("→ Deleting remote branch...")
-    git(
-        "push", "origin", "--delete", branch_name, retcode=None
-    )  # Ignore if already deleted
-    print(f"  Deleted origin/{branch_name}")
+    if not preserve_branch:
+        print("→ Deleting remote branch...")
+        git("push", "origin", "--delete", branch_name, retcode=None)
+        print(f"  Deleted origin/{branch_name}")
 
     print("→ Switching to main branch...")
     git("switch", "main")
@@ -113,9 +118,12 @@ def merge_pr(subject: str, body: str, branch_name: str) -> None:
     git("pull", "--ff-only")
     print("  Updated main branch")
 
-    print("→ Deleting local branch...")
-    git("branch", "-d", branch_name)
-    print(f"  Deleted {branch_name}")
+    if not preserve_branch:
+        print("→ Deleting local branch...")
+        git("branch", "-d", branch_name)
+        print(f"  Deleted {branch_name}")
+    else:
+        print(f"  Branch {branch_name} preserved")
 
 
 if __name__ == "__main__":
