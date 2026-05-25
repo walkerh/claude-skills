@@ -15,7 +15,7 @@ from plumbum import ProcessExecutionError
 from plumbum.cmd import gh, git
 
 
-@click.command()
+@click.command(context_settings={"help_option_names": ["-h", "--help"]})
 @click.option(
     "--skip-check",
     is_flag=True,
