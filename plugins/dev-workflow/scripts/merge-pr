@@ -27,7 +27,14 @@ from plumbum.cmd import gh, git
     is_flag=True,
     help="Do not delete the remote or local branch after merging",
 )
-def main(skip_check: bool, preserve_branch: bool) -> None:
+@click.option(
+    "-f",
+    "--file",
+    "merge_file",
+    type=click.Path(exists=True, dir_okay=False, path_type=Path),
+    help="Path to merge message file (overrides local/merge.txt lookup)",
+)
+def main(skip_check: bool, preserve_branch: bool, merge_file: Path | None) -> None:
     """Merge current PR and clean up branches."""
     try:
         # Ensure we're in a git repo and get the current branch name
@@ -43,7 +50,7 @@ def main(skip_check: bool, preserve_branch: bool) -> None:
         pr_number = gh("pr", "view", "--json", "number", "--jq", ".number").strip()
         print(f"  PR #{pr_number}")
 
-        subject, body = read_merge_txt()
+        subject, body = read_merge_txt(merge_file)
         verify_merge_subject(subject, pr_number, branch_name, skip_check)
         merge_pr(subject, body, branch_name, preserve_branch)
 
@@ -54,15 +61,16 @@ def main(skip_check: bool, preserve_branch: bool) -> None:
         sys.exit(1)
 
 
-def read_merge_txt() -> tuple[str, str]:
+def read_merge_txt(merge_file: Path | None) -> tuple[str, str]:
     """Read merge.txt and return (subject, body)."""
     print("→ Reading merge.txt...")
-    merge_file = Path("local/merge.txt")
-    if not merge_file.exists():
-        merge_file = Path("merge.txt")
-    if not merge_file.exists():
-        print("✗ Error: merge.txt not found in local/ or ./", file=sys.stderr)
-        sys.exit(1)
+    if merge_file is None:
+        merge_file = Path("local/merge.txt")
+        if not merge_file.exists():
+            merge_file = Path("merge.txt")
+        if not merge_file.exists():
+            print("✗ Error: merge.txt not found in local/ or ./", file=sys.stderr)
+            sys.exit(1)
 
     content = merge_file.read_text()
     lines = content.splitlines(keepends=True)
