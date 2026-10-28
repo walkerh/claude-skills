@@ -153,8 +153,7 @@ def test_vtt_falls_back_to_a_name_prefix_when_no_voice_spans(tmp_path):
         encoding="utf-8",
     )
     assert vtt_to_text(path)[0] == (
-        "Hale, Walker [0:01]\nFirst thing.\n\n"
-        "Rivera, Dana M. [0:03]\nSecond thing.\n"
+        "Hale, Walker [0:01]\nFirst thing.\n\nRivera, Dana M. [0:03]\nSecond thing.\n"
     )
 
 

@@ -79,6 +79,7 @@ claude plugin validate ./plugins/dev-workflow --strict
 claude plugin validate ./plugins/project-notes --strict
 uv run pytest
 uv run ruff check
+uv run ruff format --check
 ```
 
 To try changes before pushing, load the working tree for a single session:
