@@ -326,8 +326,10 @@ def sample_docx(tmp_path) -> Path:
             RECORDING_HEADER,
             "July 23, 2026, 5:01PM",
             "0:00",
-            "Rivera, Dana M.  0:03\nShe put her likeness in a...\n"
-            "Whatever that tool is,\nmake her own avatar.",
+            (
+                "Rivera, Dana M.  0:03\nShe put her likeness in a...\n"
+                "Whatever that tool is,\nmake her own avatar."
+            ),
             "12 34",
             "Hale, Walker  0:09\nOh, yeah, I don't know about that.\nIs 3 < 5 & 5 > 3?",
         ],

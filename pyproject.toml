@@ -1,8 +1,14 @@
 [project]
 name = "claude-skills"
-version = "0.1.0"
+version = "0.1.1"
 description = "Claude Code skills for git release workflow and project note-keeping"
 requires-python = ">=3.11"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+    "ruff>=0.17.3",
+]
 
 [tool.pytest.ini_options]
 testpaths = ["plugins"]
@@ -10,3 +16,11 @@ addopts = "-q"
 
 [tool.ruff]
 line-length = 88
+
+# The transcript script runs under whatever python3 is on PATH, not the
+# project environment, so it keeps typing.List and friends.
+[tool.ruff.per-file-target-version]
+"plugins/project-notes/skills/transcript/scripts/transcript_to_text.py" = "py38"
+
+[tool.ruff.lint.per-file-ignores]
+"plugins/project-notes/skills/transcript/scripts/transcript_to_text.py" = ["FA100"]

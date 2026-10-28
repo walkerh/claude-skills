@@ -76,7 +76,8 @@ harmless — it only steers away from this skill in a workflow you will not have
 ```bash
 claude plugin validate ./plugins/dev-workflow --strict
 claude plugin validate ./plugins/project-notes --strict
-pytest
+uv run pytest
+uv run ruff check
 ```
 
 To try changes before pushing, load the working tree for a single session:
