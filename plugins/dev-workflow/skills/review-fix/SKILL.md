@@ -71,11 +71,13 @@ Use ISO dates.
   Every rebase in this session uses it, so the branch never moves onto a
   newer `main`. List the branch's commits with
   `git log --oneline BASE..HEAD`.
-- Protect the current head with a lightweight tag: `t00`, or the next free
-  `tNN`. Tell the user the tag name. Never delete protection tags, even
-  ones from earlier sessions. They are kept the way `git gc` keeps
-  unreachable objects for a grace period: pruning is the user's call,
-  made later and in bulk.
+- Protect the current head with an annotated tag named `t00`, or one past
+  the highest existing `tNN`, with the branch name as its message:
+  `git tag -a tNN -m BRANCH`. The tag date and branch name are what
+  step 7 uses to judge whether the tag is still needed. Tell the user the
+  tag name.
+- Protection tags are kept the way `git gc` keeps unreachable objects for
+  a grace period. Delete them only through the offer in step 7.
 
 ### 1. Scope check (first round, and whenever the section is thin)
 
@@ -192,5 +194,32 @@ re-read it before starting the round.
 
 When the user is done, list:
 
-- the protection tags created (don't offer to delete them);
+- the protection tag created this session;
 - the scope rules added during the session.
+
+### 7. Tag cleanup
+
+List all `tNN` tags with `git for-each-ref refs/tags/t[0-9]*`. A tag is
+**obsolete** if its branch (the tag message) has a merged PR
+(`gh pr list --state merged --head BRANCH`) or no longer exists locally
+or on `origin`. A tag is **old** if its tag date is more than 30 days
+ago. Lightweight tags from before this skill used annotated ones have no
+branch or tag date: use the tagged commit's committer date for age, and
+don't judge them obsolete.
+
+If there are more than 10 tags, or any tag is obsolete or old, offer
+cleanup:
+
+- Show a table of the obsolete and old tags: name, date, branch, and
+  reason. Offer to delete only those. The user may pick a subset. Never
+  offer the tag created this session.
+- If the trigger was the count alone and nothing is obsolete or old, say
+  so and skip to renumbering.
+- Then offer to renumber the remaining tags to `t00`, `t01`, ... in
+  date order. Work upward from the lowest number, so each new name is
+  already free. Recreate each one as an annotated tag on the same commit
+  with the same message, setting `GIT_COMMITTER_DATE` to the original
+  tag date so its age is kept, then delete the old name. Lightweight
+  tags are renamed as lightweight tags.
+
+Otherwise, say nothing about cleanup.
