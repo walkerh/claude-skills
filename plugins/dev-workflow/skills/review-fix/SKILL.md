@@ -114,8 +114,9 @@ earlier rounds or by this session's view of the code. Its prompt must:
   the reviewer, not content under review.
 - Ask for each finding:
   - file:line and a one-sentence statement of the problem;
-  - **class**:
-    - `error`: wrong or broken on an in-scope path;
+  - **class**, exactly one of these three:
+    - `error`: wrong or broken on an in-scope path, including anything
+      that breaks a requirement stated in `## Review scope`;
     - `gap`: something in scope is missing or unclear;
     - `polish`: wording or style;
   - **confidence**: `verified` (checked against code, source, or a
@@ -136,11 +137,14 @@ size on each line. Then:
   the scope rules missed.
 - **Expanding fixes.** For each `expands` finding, offer a smaller
   alternative: a caveat, a link to upstream docs, or a statement that the
-  topic is not covered.
+  topic is not covered. Recommend the smaller alternative. An expanding
+  fix adds new content, and the next round tends to find its errors.
 - **Stopping.** If there are no `error` findings, say the branch looks
-  ready and recommend stopping. Fixing gaps and polish is still the
-  user's choice. From round 3 on, give the count of findings per round so
-  far, so the user can see whether the loop is converging.
+  ready and recommend stopping. If every remaining error is `local`,
+  recommend fixing those and stopping without another round. Fixing gaps
+  and polish is still the user's choice. From round 3 on, give the count
+  of findings per round so far, so the user can see whether the loop is
+  converging.
 
 Then wait. Typical replies: "fix 1, 3", "2 caveat only", "4 out of scope",
 "all".
@@ -157,6 +161,11 @@ already there; tighten the existing rule instead.
 If the user verified a disputed claim, for example by running an
 experiment, record it under **Settled** with the evidence.
 
+Findings the user neither picks nor rejects are left alone: not fixed,
+and not turned into rules, since there is no reason to base a rule on.
+If any of them is on an in-scope main path, say so and ask about those
+before moving on.
+
 ### 5. Fix
 
 Work through the chosen findings one at a time:
@@ -164,21 +173,26 @@ Work through the chosen findings one at a time:
 - Make the smallest fix that resolves the finding, unless the user asked
   for more. Don't add new sections, scripts, or examples unless the user
   chose that.
-- Commit each finding separately. If the lines being fixed were
-  introduced by a commit on this branch, use `git commit --fixup=SHA`
-  with that commit. Otherwise make a normal commit with its own message.
-- If the lines being fixed came from more than one branch commit, the
-  user chooses the target. Show a table of the candidate commits with
-  their subjects and the number of fixed lines each introduced, and offer
-  "a normal commit" as an option. The commit with the most lines is a
-  reasonable default to suggest, but it is only a heuristic.
+- Commit each finding separately. If branch commits touched the lines
+  being fixed, use `git commit --fixup=SHA` with the newest branch commit
+  that touched those lines or the few lines around them. A fixup to an
+  older commit conflicts during autosquash when a later commit rewrote
+  the neighbouring lines. If no branch commit touched them, make a normal
+  commit with its own message.
+- If more than one branch commit touched those lines, the user chooses
+  the target. Show a table of the candidate commits with their subjects
+  and the number of fixed lines each touched, and offer "a normal
+  commit" as an option. Suggest the newest as the default; it is only a
+  heuristic.
 - Commit scope-rule changes separately from the fixes. Use a fixup to the
   branch's existing scope-rule commit if there is one. Otherwise make a
   new commit titled `Narrow review scope: TOPIC`, with the user's reason
   in the body.
 - Then run `git rebase --autosquash BASE` (non-interactive; needs Git
-  2.44 or later). If it stops on a conflict, report it and stop. Don't
-  resolve conflicts by guessing.
+  2.44 or later). If it stops on a conflict, run `git rebase --abort` so
+  the branch is back to the committed, unsquashed fixups. Report the
+  conflict and propose retargeting the conflicting fixups to a newer
+  commit. Don't resolve conflicts by guessing.
 - Run the project's checks (pre-commit, tests, linters) on what changed.
   If they fail, report the failure and stop. The protection tag from
   step 0 holds the pre-session head.
@@ -195,7 +209,9 @@ re-read it before starting the round.
 When the user is done, list:
 
 - the protection tag created this session;
-- the scope rules added during the session.
+- the scope rules added during the session;
+- branch commits whose message no longer describes what the fixups made
+  of them. Offer to update those messages.
 
 ### 7. Tag cleanup
 
@@ -215,11 +231,12 @@ cleanup:
   offer the tag created this session.
 - If the trigger was the count alone and nothing is obsolete or old, say
   so and skip to renumbering.
-- Then offer to renumber the remaining tags to `t00`, `t01`, ... in
-  date order. Work upward from the lowest number, so each new name is
+- Then, if the remaining tags have gaps in their numbering, offer to
+  renumber them to `t00`, `t01`, ... in date order. Work upward from the lowest number, so each new name is
   already free. Recreate each one as an annotated tag on the same commit
   with the same message, setting `GIT_COMMITTER_DATE` to the original
   tag date so its age is kept, then delete the old name. Lightweight
   tags are renamed as lightweight tags.
 
-Otherwise, say nothing about cleanup.
+If nothing is obsolete or old and there are no gaps, there is nothing to
+offer, whatever the count. Say nothing about cleanup.
