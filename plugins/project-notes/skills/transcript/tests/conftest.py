@@ -1,8 +1,8 @@
 """Make the skill's scripts importable.
 
-The scripts are `uv run` files invoked directly, which puts their own
-directory on sys.path; that is also what makes their plain sibling import
-resolve. Tests have to reproduce that by hand.
+The scripts are invoked directly or as `python3 script.py`, which puts
+their own directory on sys.path; that is also what makes their plain
+sibling import resolve. Tests have to reproduce that by hand.
 """
 
 import sys
