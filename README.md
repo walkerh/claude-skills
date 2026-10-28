@@ -44,7 +44,8 @@ unedited unless you share them:
 - **Fixup commits, autosquashed.** `review-fix` folds each fix into the branch
   commit it corrects, using `git rebase --autosquash` (Git 2.44 or later).
   Before each session it tags the current head `tNN` so the original can be
-  recovered.
+  recovered. It never deletes these tags; prune them yourself when they are
+  old enough not to matter, as `git gc` does with unreachable objects.
 - **`main` as the base branch**, and the `gh` CLI installed and authenticated.
 
 `bin/` holds the two scripts the skills shell out to and is added to `PATH` when

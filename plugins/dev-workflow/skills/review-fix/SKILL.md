@@ -72,7 +72,10 @@ Use ISO dates.
   newer `main`. List the branch's commits with
   `git log --oneline BASE..HEAD`.
 - Protect the current head with a lightweight tag: `t00`, or the next free
-  `tNN`. Tell the user the tag name.
+  `tNN`. Tell the user the tag name. Never delete protection tags, even
+  ones from earlier sessions. They are kept the way `git gc` keeps
+  unreachable objects for a grace period: pruning is the user's call,
+  made later and in bulk.
 
 ### 1. Scope check (first round, and whenever the section is thin)
 
@@ -189,5 +192,5 @@ re-read it before starting the round.
 
 When the user is done, list:
 
-- the protection tags created, which the user can delete;
+- the protection tags created (don't offer to delete them);
 - the scope rules added during the session.
