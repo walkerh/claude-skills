@@ -8,6 +8,11 @@ Usage:
 
 Behaves like `cat [FILE]`: reads from FILE when given, otherwise stdin.
 
+If git tracks a uv.lock beside pyproject.toml, runs `uv lock` after the
+edit (the lockfile records the project's own version) and commits the
+lockfile with pyproject.toml. If `uv lock` fails, pyproject.toml is
+restored and nothing is committed.
+
 Limitations:
     - Only supports pyproject.toml-based Python projects (PEP 517/518).
     - Requires a bare string literal: version = "x.y.z" under [project].
@@ -21,8 +26,9 @@ Limitations:
 """
 
 import re
-import sys
+import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 
@@ -63,11 +69,22 @@ def main() -> None:
     if not VERSION_RE.search(content):
         die('no version = "..." field found in pyproject.toml')
 
+    lock = uv_lock_tracked()
+    if lock and shutil.which("uv") is None:
+        die("uv.lock is tracked but uv is not on PATH")
+
     new_content = VERSION_RE.sub(f'version = "{version}"', content, count=1)
     pyproject.write_text(new_content)
 
+    files = ["pyproject.toml"]
+    if lock:
+        if subprocess.run(["uv", "lock"], check=False).returncode != 0:
+            pyproject.write_text(content)
+            die("uv lock failed; pyproject.toml restored")
+        files.append("uv.lock")
+
     try:
-        subprocess.run(["git", "add", "pyproject.toml"], check=True)
+        subprocess.run(["git", "add", *files], check=True)
         subprocess.run(
             ["git", "commit", "-m", f"Bump version to {version}"],
             check=True,
@@ -78,6 +95,16 @@ def main() -> None:
         )
     except subprocess.CalledProcessError as e:
         die(f"git command failed: {e}")
+
+
+def uv_lock_tracked() -> bool:
+    """True if git tracks a uv.lock in the current directory."""
+    result = subprocess.run(
+        ["git", "ls-files", "--error-unmatch", "uv.lock"],
+        capture_output=True,
+        check=False,
+    )
+    return result.returncode == 0
 
 
 if __name__ == "__main__":

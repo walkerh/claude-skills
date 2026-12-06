@@ -14,6 +14,10 @@ then hand off the mechanical steps to the `bump-version` script. The value is
 in the AI-composed release notes; the script handles file editing, committing,
 and tagging. Fail immediately if the script exits non-zero.
 
+When git tracks a `uv.lock`, the script also runs `uv lock` (the lockfile
+records the project's own version) and commits the lockfile in the same
+commit, so the tagged commit is consistent. Do not run `uv lock` separately.
+
 ## Steps
 
 1. Determine the target version from the invocation args (e.g., `/bump-version 1.2.0`).
@@ -43,4 +47,5 @@ and tagging. Fail immediately if the script exits non-zero.
    the plugin is enabled. If it is not found, invoke it explicitly as
    `"${CLAUDE_PLUGIN_ROOT}/bin/bump-version"`.
 
-5. Confirm success by running `git show vVERSION --stat`.
+5. Confirm success by running `git show vVERSION --stat`. It lists
+   `uv.lock` too when the project has one.
