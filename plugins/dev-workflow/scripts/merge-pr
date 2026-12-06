@@ -1,13 +1,22 @@
 #!/usr/bin/env -S uv run --quiet --script
 # /// script
+# requires-python = ">=3.11"
 # dependencies = ["click", "plumbum"]
 # ///
 """
 Merge the current PR using GitHub CLI, optionally delete the remote branch,
 switch to main, pull the latest changes, and optionally delete the local branch.
+
+A PR that changes the version in pyproject.toml is a release PR (made with
+the dev-workflow plugin's bump-version). A version must name one tree, so
+such a PR is merged only if its last commit is "Bump version to VERSION",
+origin/main is an ancestor of it (the merge commit then changes no files),
+and GitHub's PR head is the local HEAD. After the merge, the release skill
+(release-version) tags the merge commit on main and publishes the release.
 """
 
 import sys
+import tomllib
 from pathlib import Path
 
 import click
@@ -52,9 +61,15 @@ def main(skip_check: bool, preserve_branch: bool, merge_file: Path | None) -> No
 
         subject, body = read_merge_txt(merge_file)
         verify_merge_subject(subject, pr_number, branch_name, skip_check)
+        version = verify_release_shape()
         merge_pr(subject, body, branch_name, preserve_branch)
 
         print("✓ Successfully merged PR and cleaned up branches")
+        if version:
+            print(
+                f"→ Next: run the release skill (release-version) on main to tag "
+                f"v{version} and publish it"
+            )
 
     except ProcessExecutionError as e:
         print(f"✗ Error: {e}", file=sys.stderr)
@@ -107,6 +122,61 @@ def verify_merge_subject(
         print("  Proceeding anyway (--skip-check)", file=sys.stderr)
     else:
         print("  Subject matches PR")
+
+
+def verify_release_shape() -> str | None:
+    """If the PR changes the project version, check that it can be merged
+    without the version naming two trees. Returns the new version, or None
+    for a PR that leaves the version alone."""
+    print("→ Checking for a version bump...")
+    git("fetch", "--quiet", "origin", "main")
+    old = project_version("origin/main")
+    new = project_version("HEAD")
+    if new is None or new == old:
+        print("  Not a release PR")
+        return None
+    print(f"  Release PR: {old} → {new}")
+
+    problems = []
+    head_subject = git("log", "-1", "--format=%s").strip()
+    if head_subject != f"Bump version to {new}":
+        problems.append(
+            f"the last commit is {head_subject!r}, not the bump; make the bump "
+            "the last commit (bump-version)"
+        )
+    rc, _, _ = git["merge-base", "--is-ancestor", "origin/main", "HEAD"].run(
+        retcode=None
+    )
+    if rc != 0:
+        problems.append(
+            "origin/main has moved since the branch; rebase onto it and redo the "
+            "bump, so the merge commit changes no files"
+        )
+    head = git("rev-parse", "HEAD").strip()
+    pr_head = gh("pr", "view", "--json", "headRefOid", "--jq", ".headRefOid").strip()
+    if pr_head != head:
+        problems.append(
+            f"GitHub's PR head {pr_head[:12]} is not the local HEAD {head[:12]}; "
+            "push or pull the branch"
+        )
+    if problems:
+        print(f"✗ Error: version {new} would name more than one tree:", file=sys.stderr)
+        for problem in problems:
+            print(f"  - {problem}", file=sys.stderr)
+        sys.exit(1)
+    print("  Bump is the head, level with origin/main, and pushed")
+    return new
+
+
+def project_version(ref: str) -> str | None:
+    """[project].version in pyproject.toml at ref, or None."""
+    rc, out, _ = git["show", f"{ref}:pyproject.toml"].run(retcode=None)
+    if rc != 0:
+        return None
+    try:
+        return tomllib.loads(out).get("project", {}).get("version")
+    except tomllib.TOMLDecodeError:
+        return None
 
 
 def merge_pr(subject: str, body: str, branch_name: str, preserve_branch: bool) -> None:
