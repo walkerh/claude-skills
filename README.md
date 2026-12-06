@@ -21,8 +21,9 @@ form works when no other skill claims the name.
 
 | Skill | What it does |
 |---|---|
-| `bump-version` | Composes an annotated tag message from recent commits, then bumps `pyproject.toml`, commits, and tags. |
-| `release-pr` | Generates the PR title, body, and merge commit message for the current branch, pushes, and opens the PR. |
+| `bump-version` | Composes release notes from recent commits, then commits the version bump in `pyproject.toml` (and `uv.lock`) with the notes as its body, as the last commit of a release PR. Does not tag. |
+| `release-pr` | Generates the PR title, body, and merge commit message for the current branch, pushes, and opens the PR. For a release PR, first checks that the bump is the last commit and the branch is level with main. |
+| `release` | After the release PR merges: checks that the version names a single tree and the lockfile is current, tags the merge commit on main with the notes, pushes the tag, and creates the GitHub Release. |
 | `review-fix` | Loops review rounds on the current branch, each by a fresh reviewer; fixes chosen findings as autosquashed fixups and turns rejected findings into scope rules in `.claude/CLAUDE.md`. |
 | `validate-worktree` | Checks that the current environment meets Claude worktree requirements. |
 
@@ -39,8 +40,15 @@ unedited unless you share them:
   git ignores, it will write an untracked file into your repo root.
 - **`PR #{id} {branch-name}` as the merge commit title.** The bare branch name,
   no owner prefix.
-- **`pyproject.toml` as the version source.** `bump-version` is Python-project
-  specific.
+- **`pyproject.toml` as the version source.** `bump-version` and `release`
+  are Python-project specific.
+- **Releases go through a PR, and the tag goes on main.** `bump-version`
+  commits the bump as the last commit of a branch level with main; the PR
+  merges with a merge commit (a `merge-pr` script outside this repo refuses
+  any other shape); then `release` tags the merge commit. A version names
+  exactly one tree: the bump commit and the merge commit share both, and
+  `release` refuses otherwise. Tags are `vVERSION`; the release notes live in
+  the bump commit's body and become the tag message and the GitHub Release.
 - **Fixup commits, autosquashed.** `review-fix` folds each fix into the branch
   commit it corrects, using `git rebase --autosquash` (Git 2.44 or later).
   Before each session it tags the current head `tNN` so the original can be
@@ -49,8 +57,9 @@ unedited unless you share them:
   or whose branch has merged, and to renumber the rest.
 - **`main` as the base branch**, and the `gh` CLI installed and authenticated.
 
-`bin/` holds the two scripts the skills shell out to and is added to `PATH` when
-the plugin is enabled.
+`bin/` holds the scripts the skills shell out to (`bump-version`,
+`release-version`, `validate_worktree.sh`) and is added to `PATH` when the
+plugin is enabled.
 
 ### `project-notes`
 

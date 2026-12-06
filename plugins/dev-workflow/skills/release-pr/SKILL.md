@@ -36,11 +36,26 @@ merge title format. See the plugin README if any of those are unfamiliar.
    - Run `git log main..HEAD --oneline` to see commits on this branch
    - Check if branch tracks a remote with `git branch -vv`
 
+   - Check whether the branch changes the project version: compare
+     `version` in `git show origin/main:pyproject.toml` with the working
+     copy. If it does, this is a release PR, and it must have the shape
+     the `bump-version` skill describes:
+     - The last commit is `Bump version to VERSION` (`git log -1
+       --format=%s`), with the release notes as its body.
+     - The branch is level with main: `git fetch origin main`, then
+       `git merge-base --is-ancestor origin/main HEAD` succeeds.
+
+     If either fails, stop and explain: a version must name one tree, and
+     `merge-pr` will refuse this PR. Offer to rebase onto `origin/main` and
+     redo the bump with `bump-version`.
+
 2. Push branch to origin if needed (with `-u` flag)
 
 3. Create PR using `gh pr create`:
    - Use a descriptive title summarizing the change
    - Include a summary section in the body
+   - For a release PR, say so in the body ("Releases VERSION"), and note
+     that after the merge the `release` skill tags main and publishes it.
 
 4. Save merge commit message to `local/merge.txt` in the format:
    ```
@@ -62,3 +77,5 @@ merge title format. See the plugin README if any of those are unfamiliar.
    fenced code block, so it can be copied straight into the merge dialog.
    Read the file back from disk with the `Read` tool rather than reprinting
    what was written in step 4, so any hand edits since then are reflected.
+   For a release PR, add that after `merge-pr` the next step is the
+   `release` skill on main.

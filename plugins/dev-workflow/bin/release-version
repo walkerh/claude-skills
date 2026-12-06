@@ -1,0 +1,251 @@
+#!/usr/bin/env python3
+"""
+release-version: Tag the merged version bump on main and publish it.
+
+Usage:
+    release-version [--dry-run]
+
+Run on main after the PR whose last commit is "Bump version to VERSION"
+(made by bump-version) has been merged with a merge commit. In order:
+
+    1. Checks that main is checked out, clean, and level with origin/main.
+    2. Reads VERSION from pyproject.toml and finds the commit that set it.
+       Its subject must be "Bump version to VERSION"; its body holds the
+       release notes.
+    3. Checks that VERSION names a single tree: the bump commit and every
+       commit from it to HEAD have HEAD's tree. (The merge commit and the
+       bump commit share one version, so they must share one tree.)
+    4. If git tracks uv.lock, checks it with `uv lock --check`.
+    5. Creates the annotated tag vVERSION on HEAD, with the release notes
+       as its message, and pushes it to origin.
+    6. If origin is on GitHub, creates a GitHub Release from the tag: the
+       notes' first line as the title, the rest as the body. A pre-release
+       or dev version (a, b, rc, dev) is marked as a pre-release.
+
+--dry-run runs the checks and prints what would be done. A step already
+done (the tag at HEAD, the tag on origin, the GitHub Release) is skipped,
+so a run that failed partway can be repeated.
+"""
+
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+VERSION_RE = re.compile(r'^version\s*=\s*"([^"]*)"', re.MULTILINE)
+PRERELEASE_RE = re.compile(r"(a|b|rc|dev)\d*$", re.IGNORECASE)
+MAIN = "main"
+
+
+def main():
+    args = sys.argv[1:]
+    if args not in ([], ["--dry-run"]):
+        die("usage: release-version [--dry-run]")
+    dry_run = bool(args)
+
+    check_main()
+    version = read_version(Path("pyproject.toml").read_text())
+    tag = "v" + version
+    bump = find_bump_commit(version)
+    notes = bump_notes(bump, version)
+    check_single_tree(bump, version)
+    check_lockfile()
+    github = is_github_origin()
+    if github and shutil.which("gh") is None:
+        die("origin is on GitHub but gh is not on PATH")
+
+    head = git("rev-parse", "HEAD")
+    tagged = check_local_tag(tag, head)
+    pushed = check_remote_tag(tag, tagged)
+    released = github and release_exists(tag)
+    prerelease = bool(PRERELEASE_RE.search(version))
+
+    print(f"Version {version}: bump {bump[:12]}, release {head[:12]}")
+    steps = [
+        (not tagged, f"create annotated tag {tag} on {head[:12]}"),
+        (not pushed, f"push {tag} to origin"),
+    ]
+    if github:
+        kind = "pre-release" if prerelease else "release"
+        steps.append((not released, f"create the GitHub Release ({kind})"))
+    for todo, what in steps:
+        print(f"  {'will' if todo else 'done:'} {what}")
+    if not github:
+        print("  skip: the GitHub Release (origin is not on GitHub)")
+    if dry_run:
+        print("Dry run: nothing changed.")
+        return
+
+    if not tagged:
+        git("tag", "-a", tag, "-m", notes, "HEAD")
+    if not pushed:
+        run("git", "push", "origin", "refs/tags/" + tag)
+    if github and not released:
+        create_release(tag, notes, prerelease)
+    print(f"Released {tag}.")
+
+
+# Checks
+
+
+def check_main():
+    branch = git("branch", "--show-current")
+    if branch != MAIN:
+        die(f"run on {MAIN}, not {branch or 'a detached HEAD'}")
+    if git("status", "--porcelain", "--untracked-files=no"):
+        die("the working tree has uncommitted changes")
+    if not succeeds("git", "remote", "get-url", "origin"):
+        die("no origin remote to push the tag to")
+    run("git", "fetch", "--quiet", "origin", MAIN)
+    if git("rev-parse", "HEAD") != git("rev-parse", "origin/" + MAIN):
+        die(f"{MAIN} is not level with origin/{MAIN}; pull or push first")
+
+
+def read_version(pyproject_text):
+    match = VERSION_RE.search(pyproject_text)
+    if not match:
+        die('no version = "..." field found in pyproject.toml')
+    return match.group(1)
+
+
+def find_bump_commit(version):
+    """The newest commit whose pyproject.toml has VERSION while none of its
+    parents' does: the commit that set it."""
+    commits = git("log", "--format=%H", "--full-history", "--", "pyproject.toml")
+    for commit in commits.split():
+        if version_at(commit) != version:
+            continue
+        parents = git("rev-parse", commit + "^@").split()
+        if all(version_at(p) != version for p in parents):
+            return commit
+    die(f"no commit sets version {version}")
+
+
+def bump_notes(bump, version):
+    subject = git("log", "-1", "--format=%s", bump)
+    expected = f"Bump version to {version}"
+    if subject != expected:
+        die(
+            f"{bump[:12]} sets the version but its subject is {subject!r}, "
+            f"not {expected!r}; bump with bump-version"
+        )
+    notes = git("log", "-1", "--format=%b", bump).strip()
+    if not notes:
+        die(f"{bump[:12]} has no release notes in its body")
+    return notes
+
+
+def check_single_tree(bump, version):
+    head_tree = git("rev-parse", "HEAD^{tree}")
+    later = git("rev-list", "--ancestry-path", f"{bump}..HEAD").split()
+    for commit in [bump, *later]:
+        if git("rev-parse", commit + "^{tree}") != head_tree:
+            die(
+                f"version {version} names more than one tree: {commit[:12]} "
+                "differs from HEAD. Bump to a new version in a PR whose last "
+                f"commit is the bump and which is level with {MAIN}."
+            )
+
+
+def check_lockfile():
+    if not succeeds("git", "ls-files", "--error-unmatch", "uv.lock"):
+        return
+    if shutil.which("uv") is None:
+        die("uv.lock is tracked but uv is not on PATH")
+    result = subprocess.run(
+        ["uv", "lock", "--check"], capture_output=True, text=True, check=False
+    )
+    if result.returncode != 0:
+        die("uv.lock is out of date (uv lock --check):\n" + result.stderr.strip())
+
+
+def is_github_origin():
+    url = git("config", "--get", "remote.origin.url")
+    return "github.com" in url
+
+
+def check_local_tag(tag, head):
+    """True if the tag exists at HEAD; dies if it exists elsewhere."""
+    result = subprocess.run(
+        ["git", "rev-parse", "-q", "--verify", f"refs/tags/{tag}^{{commit}}"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if result.returncode != 0:
+        return False
+    if result.stdout.strip() != head:
+        die(f"tag {tag} already exists on another commit")
+    return True
+
+
+def check_remote_tag(tag, tagged):
+    """True if origin has the local tag; dies if origin has a tag of that
+    name that is not the local one."""
+    remote = git("ls-remote", "origin", "refs/tags/" + tag)
+    if not remote:
+        return False
+    if not tagged:
+        die(f"origin already has tag {tag}; fetch it with git fetch --tags")
+    if remote.split()[0] != git("rev-parse", "refs/tags/" + tag):
+        die(f"origin has a different tag {tag}")
+    return True
+
+
+def release_exists(tag):
+    return succeeds("gh", "release", "view", tag)
+
+
+# Actions
+
+
+def create_release(tag, notes, prerelease):
+    title, _, body = notes.partition("\n")
+    flags = ["--title", title.strip(), "--notes", body.strip()]
+    if prerelease:
+        flags.append("--prerelease")
+    run("gh", "release", "create", tag, "--verify-tag", *flags)
+
+
+# Helpers
+
+
+def version_at(commit):
+    result = subprocess.run(
+        ["git", "show", f"{commit}:pyproject.toml"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if result.returncode != 0:
+        return None
+    match = VERSION_RE.search(result.stdout)
+    return match.group(1) if match else None
+
+
+def git(*args):
+    result = subprocess.run(["git", *args], capture_output=True, text=True, check=False)
+    if result.returncode != 0:
+        die(f"git {' '.join(args)} failed: {result.stderr.strip()}")
+    return result.stdout.strip()
+
+
+def run(*cmd):
+    """Run cmd with its output shown; die if it fails."""
+    if subprocess.run(cmd, check=False).returncode != 0:
+        die(f"{' '.join(cmd)} failed")
+
+
+def succeeds(*cmd):
+    """Whether cmd exits 0; its output is discarded."""
+    return subprocess.run(cmd, capture_output=True, check=False).returncode == 0
+
+
+def die(msg):
+    print(f"release-version: {msg}", file=sys.stderr)
+    sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()

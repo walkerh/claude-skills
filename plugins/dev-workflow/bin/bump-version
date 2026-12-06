@@ -1,17 +1,28 @@
 #!/usr/bin/env python3
 """
-bump-version: Bump the version in pyproject.toml and create an annotated tag.
+bump-version: Commit a version bump, with its release notes, on a PR branch.
 
 Usage:
-    bump-version VERSION [FILE]   # read tag message from FILE
-    bump-version VERSION          # read tag message from stdin
+    bump-version VERSION [FILE]   # read release notes from FILE
+    bump-version VERSION          # read release notes from stdin
 
 Behaves like `cat [FILE]`: reads from FILE when given, otherwise stdin.
 
-If git tracks a uv.lock beside pyproject.toml, runs `uv lock` after the
-edit (the lockfile records the project's own version) and commits the
-lockfile with pyproject.toml. If `uv lock` fails, pyproject.toml is
-restored and nothing is committed.
+Sets `version = "VERSION"` in pyproject.toml and commits it as
+"Bump version to VERSION", with the release notes as the commit body. The
+notes' first line is the release title. If git tracks a uv.lock, runs
+`uv lock` after the edit (the lockfile records the project's own version)
+and commits the lockfile in the same commit; if `uv lock` fails,
+pyproject.toml is restored and nothing is committed.
+
+Does not tag. This is the release-PR shape: make the bump the last commit
+of a PR branch level with main, merge the PR with a merge commit, then run
+release-version on main, which tags the merge commit and publishes the
+release from these notes. So the bump commit and the merge commit hold the
+same version and the same tree.
+
+Refuses to run on main or master, with uncommitted changes to tracked
+files, or when the tag vVERSION already exists.
 
 Limitations:
     - Only supports pyproject.toml-based Python projects (PEP 517/518).
@@ -19,9 +30,8 @@ Limitations:
     - Does not support dynamic versioning (setuptools-scm, hatch-vcs, etc.).
     - Replaces the first matching `version = "..."` line in the file; a
       pyproject.toml with multiple such lines (unusual) may need manual review.
-    - Commit message is always: "Bump version to VERSION".
-    - Tag name is always: "vVERSION". No support for alternative prefixes.
-    - Does not push the commit or tag; the caller is responsible for pushing.
+    - Tag names are always "vVERSION". No support for alternative prefixes.
+    - Does not push; the caller is responsible for pushing.
     - Assumes the current working directory is the project root.
 """
 
@@ -31,51 +41,35 @@ import subprocess
 import sys
 from pathlib import Path
 
-
-VERSION_RE = re.compile(r'^version\s*=\s*"[^"]*"', re.MULTILINE)
-
-
-def die(msg: str) -> None:
-    print(f"bump-version: {msg}", file=sys.stderr)
-    sys.exit(1)
+VERSION_RE = re.compile(r'^version\s*=\s*"([^"]*)"', re.MULTILINE)
 
 
-def main() -> None:
+def main():
     args = sys.argv[1:]
     if not args or len(args) > 2:
         die("usage: bump-version VERSION [FILE]")
-
     version = args[0]
-
-    if len(args) == 2:
-        path = Path(args[1])
-        try:
-            message = path.read_text()
-        except OSError as e:
-            die(str(e))
-    else:
-        message = sys.stdin.read()
-
-    message = message.strip()
-    if not message:
-        die("tag message is empty")
+    if version.startswith("v"):
+        die(f"give the version without the tag's v: {version[1:]}")
+    notes = read_notes(args[1] if len(args) == 2 else None)
 
     pyproject = Path("pyproject.toml")
     if not pyproject.exists():
         die("pyproject.toml not found in current directory")
-
     content = pyproject.read_text()
-
-    if not VERSION_RE.search(content):
+    match = VERSION_RE.search(content)
+    if not match:
         die('no version = "..." field found in pyproject.toml')
+    if match.group(1) == version:
+        die(f"the version is already {version}")
 
+    check_branch(version)
     lock = uv_lock_tracked()
     if lock and shutil.which("uv") is None:
         die("uv.lock is tracked but uv is not on PATH")
 
     new_content = VERSION_RE.sub(f'version = "{version}"', content, count=1)
     pyproject.write_text(new_content)
-
     files = ["pyproject.toml"]
     if lock:
         if subprocess.run(["uv", "lock"], check=False).returncode != 0:
@@ -86,18 +80,50 @@ def main() -> None:
     try:
         subprocess.run(["git", "add", *files], check=True)
         subprocess.run(
-            ["git", "commit", "-m", f"Bump version to {version}"],
-            check=True,
-        )
-        subprocess.run(
-            ["git", "tag", "-a", f"v{version}", "-m", message],
+            ["git", "commit", "-m", f"Bump version to {version}", "-m", notes],
             check=True,
         )
     except subprocess.CalledProcessError as e:
         die(f"git command failed: {e}")
 
 
-def uv_lock_tracked() -> bool:
+def read_notes(path):
+    if path is None:
+        notes = sys.stdin.read()
+    else:
+        try:
+            notes = Path(path).read_text()
+        except OSError as e:
+            die(str(e))
+    notes = notes.strip()
+    if not notes:
+        die("release notes are empty")
+    return notes
+
+
+def check_branch(version):
+    """A PR branch, clean, with no tag for this version yet."""
+    branch = git("branch", "--show-current")
+    if branch in ("main", "master"):
+        die(
+            f"bump on a PR branch, not {branch}; release-version tags {branch} "
+            "after the merge"
+        )
+    if git("status", "--porcelain", "--untracked-files=no"):
+        die(
+            "commit or stash uncommitted changes first; the bump must be a "
+            "commit of its own"
+        )
+    tag = subprocess.run(
+        ["git", "rev-parse", "-q", "--verify", f"refs/tags/v{version}"],
+        capture_output=True,
+        check=False,
+    )
+    if tag.returncode == 0:
+        die(f"tag v{version} already exists")
+
+
+def uv_lock_tracked():
     """True if git tracks a uv.lock in the current directory."""
     result = subprocess.run(
         ["git", "ls-files", "--error-unmatch", "uv.lock"],
@@ -105,6 +131,18 @@ def uv_lock_tracked() -> bool:
         check=False,
     )
     return result.returncode == 0
+
+
+def git(*args):
+    result = subprocess.run(["git", *args], capture_output=True, text=True, check=False)
+    if result.returncode != 0:
+        die(f"git {' '.join(args)} failed: {result.stderr.strip()}")
+    return result.stdout.strip()
+
+
+def die(msg):
+    print(f"bump-version: {msg}", file=sys.stderr)
+    sys.exit(1)
 
 
 if __name__ == "__main__":
