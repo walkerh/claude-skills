@@ -13,8 +13,14 @@ such a PR is merged only if its last commit is "Bump version to VERSION",
 origin/main is an ancestor of it (the merge commit then changes no files),
 and GitHub's PR head is the local HEAD. After the merge, the release skill
 (release-version) tags the merge commit on main and publishes the release.
+
+For the same reason, a PR that leaves the version alone is refused while
+main's version is a release that origin has tagged (vVERSION): commits
+after a release must move to a development version (X.Y.Z.devN, never
+released) first. A PR that starts one is not a release PR.
 """
 
+import re
 import sys
 import tomllib
 from pathlib import Path
@@ -132,8 +138,15 @@ def verify_release_shape() -> str | None:
     git("fetch", "--quiet", "origin", "main")
     old = project_version("origin/main")
     new = project_version("HEAD")
-    if new is None or new == old:
+    if new is None:
+        print("  No project version")
+        return None
+    if new == old:
+        verify_not_released(old)
         print("  Not a release PR")
+        return None
+    if is_dev(new):
+        print(f"  Starts development version {new}; not a release PR")
         return None
     print(f"  Release PR: {old} → {new}")
 
@@ -166,6 +179,45 @@ def verify_release_shape() -> str | None:
         sys.exit(1)
     print("  Bump is the head, level with origin/main, and pushed")
     return new
+
+
+def verify_not_released(version: str) -> None:
+    """Refuse to add commits under a version origin has released."""
+    if is_dev(version):
+        return
+    tag = git("ls-remote", "--tags", "origin", f"refs/tags/v{version}").strip()
+    if not tag:
+        return
+    nxt = next_dev_version(version) or "X.Y.Z.devN"
+    print(
+        f"✗ Error: main's version {version} is the released v{version}, and this "
+        "PR adds commits under it, so it would name more than one tree.",
+        file=sys.stderr,
+    )
+    print(
+        f"  Start a development version first: bump-version {nxt}",
+        file=sys.stderr,
+    )
+    sys.exit(1)
+
+
+def is_dev(version: str) -> bool:
+    return re.search(r"\.dev\d+$", version) is not None
+
+
+def next_dev_version(version: str) -> str | None:
+    """As release-version computes it: 1.2.3 -> 1.2.4.dev0,
+    1.2.3rc1 -> 1.2.3rc2.dev0; None for other shapes."""
+    match = re.fullmatch(r"(\d+(?:\.\d+)*)(?:(a|b|rc)(\d+))?", version)
+    if not match:
+        return None
+    release, pre, pre_n = match.groups()
+    if pre:
+        return f"{release}{pre}{int(pre_n) + 1}.dev0"
+    parts = release.split(".")
+    parts += ["0"] * (3 - len(parts))
+    parts[-1] = str(int(parts[-1]) + 1)
+    return ".".join(parts) + ".dev0"
 
 
 def project_version(ref: str) -> str | None:
