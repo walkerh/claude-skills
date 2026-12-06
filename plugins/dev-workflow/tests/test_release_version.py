@@ -5,8 +5,11 @@ github.com one that git rewrites to the bare repo (url.insteadOf), and
 `gh` is a stand-in that records each call's arguments.
 """
 
+import importlib.machinery
+import importlib.util
+
 import pytest
-from gitutil import add_script, commit_file, git, run_tool
+from gitutil import BIN, add_script, commit_file, git, run_tool
 
 NOTES = "demo 0.2.0: a title\n\n- First change\n- Second change"
 # Each call's arguments, separated by \037, each call ended by \036.
@@ -66,6 +69,7 @@ def test_tags_merge_commit_with_notes_and_pushes(merged, bin_dir, origin):
     assert git(origin, "rev-parse", "v0.2.0^{commit}") == head
     assert git(merged, "describe", "--first-parent", "main") == "v0.2.0"
     assert "Released v0.2.0." in result.stdout
+    assert "bump-version 0.2.1.dev0" in result.stdout
     assert "skip: the GitHub Release (origin is not on GitHub)" in result.stdout
     assert "create the GitHub Release" not in result.stdout
 
@@ -111,6 +115,33 @@ def test_refuses_version_not_set_by_bump_version(repo, bin_dir):
     result = release(repo, bin_dir)
     assert result.returncode == 1
     assert "not 'Bump version to 0.2.0'" in result.stderr
+
+
+def test_refuses_dev_version(repo, bin_dir):
+    git(repo, "switch", "-q", "-c", "dev")
+    result = run_tool("bump-version", repo, bin_dir, "0.1.1.dev0")
+    assert result.returncode == 0, result.stderr
+    git(repo, "switch", "-q", "main")
+    merge_and_push(repo, "dev")
+    result = release(repo, bin_dir)
+    assert result.returncode == 1
+    assert "never released" in result.stderr
+    assert git(repo, "tag", "--list") == ""
+
+
+@pytest.mark.parametrize(
+    ("version", "expected"),
+    [
+        ("0.2.0", "0.2.1.dev0"),
+        ("1.0", "1.0.1.dev0"),
+        ("3", "3.0.1.dev0"),
+        ("1.2.3rc1", "1.2.3rc2.dev0"),
+        ("2.0.0b9", "2.0.0b10.dev0"),
+        ("1.2.3.post1", None),
+    ],
+)
+def test_next_dev_version(version, expected):
+    assert load_release_version().next_dev_version(version) == expected
 
 
 def test_refuses_off_main(merged, bin_dir):
@@ -165,6 +196,7 @@ def test_prerelease_is_marked(repo, bin_dir, tmp_path, monkeypatch):
     result = release(repo, bin_dir)
     assert result.returncode == 0, result.stderr
     assert "(pre-release)" in result.stdout
+    assert "bump-version 0.2.0b2.dev0" in result.stdout
     assert "--prerelease" in (tmp_path / "gh.log").read_text()
 
 
@@ -221,6 +253,16 @@ def use_github(repo):
     url = "https://github.com/test/demo.git"
     git(repo, "config", f"url.{bare}.insteadOf", url)
     git(repo, "remote", "set-url", "origin", url)
+
+
+def load_release_version():
+    """Import bin/release-version, which has no .py extension."""
+    path = str(BIN / "release-version")
+    loader = importlib.machinery.SourceFileLoader("release_version", path)
+    spec = importlib.util.spec_from_loader("release_version", loader)
+    module = importlib.util.module_from_spec(spec)
+    loader.exec_module(module)
+    return module
 
 
 def tag_message(repo, tag):

@@ -15,7 +15,9 @@ step of the release workflow:
 
 The tag goes on main, so `git describe main` names the release exactly. The
 bump commit and the merge commit share one version, and the script refuses
-unless they also share one tree.
+unless they also share one tree. Afterwards the first commit on the work
+branch moves to a development version (`X.Y.Z.devN`, never released), so
+no later commit carries the released version either.
 
 ## Steps
 
@@ -56,3 +58,13 @@ unless they also share one tree.
 
 5. Confirm with `git describe main` (it prints just `vVERSION`) and, for a
    GitHub repo, `gh release view vVERSION`. Give the user the release URL.
+
+6. Start the next development version, so commits after the release do
+   not carry its version (`merge-pr` refuses a PR that changes files while
+   main's version is still a tagged release):
+   - Switch to the work branch: the standing `claude` branch if the repo
+     has one (fast-forward it to main first), otherwise ask which branch.
+   - Run the command `release-version` printed, e.g.
+     `bump-version 0.2.1.dev0`. A `.dev` version takes no notes; the
+     commit is `Start 0.2.1.dev0`.
+   - Leave it unpushed: it goes out with the next PR.

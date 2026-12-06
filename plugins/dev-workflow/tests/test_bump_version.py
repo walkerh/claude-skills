@@ -34,6 +34,22 @@ def test_bump_commits_version_with_notes_and_no_tag(branch, bin_dir):
     assert git(branch, "tag", "--list") == ""
 
 
+def test_dev_version_starts_without_notes(branch, bin_dir):
+    result = bump(branch, bin_dir, "0.1.1.dev0", notes="")
+    assert result.returncode == 0, result.stderr
+    assert 'version = "0.1.1.dev0"' in (branch / "pyproject.toml").read_text()
+    assert git(branch, "log", "-1", "--format=%s") == "Start 0.1.1.dev0"
+    assert "after 0.1.0" in git(branch, "log", "-1", "--format=%b")
+
+
+def test_dev_version_takes_no_notes_file(branch, bin_dir, tmp_path):
+    notes = tmp_path / "notes.txt"
+    notes.write_text(NOTES)
+    result = run_tool("bump-version", branch, bin_dir, "0.1.1.dev0", str(notes))
+    assert result.returncode == 1
+    assert "takes no release notes" in result.stderr
+
+
 def test_bump_locks_and_commits_tracked_uv_lock(branch, bin_dir):
     track_uv_lock(branch)
     add_script(bin_dir, "uv", FAKE_UV)

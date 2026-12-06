@@ -20,11 +20,14 @@ Run on main after the PR whose last commit is "Bump version to VERSION"
        as its message, and pushes it to origin.
     6. If origin is on GitHub, creates a GitHub Release from the tag: the
        notes' first line as the title, the rest as the body. A pre-release
-       or dev version (a, b, rc, dev) is marked as a pre-release.
+       (a, b, rc) is marked as a pre-release.
+    7. Prints the development version to start next (bump-version
+       X.Y.Z.devN), so commits after the release do not carry its version.
 
---dry-run runs the checks and prints what would be done. A step already
-done (the tag at HEAD, the tag on origin, the GitHub Release) is skipped,
-so a run that failed partway can be repeated.
+A development version (.devN) is never released: release-version refuses
+one. --dry-run runs the checks and prints what would be done. A step
+already done (the tag at HEAD, the tag on origin, the GitHub Release) is
+skipped, so a run that failed partway can be repeated.
 """
 
 import re
@@ -34,7 +37,10 @@ import sys
 from pathlib import Path
 
 VERSION_RE = re.compile(r'^version\s*=\s*"([^"]*)"', re.MULTILINE)
-PRERELEASE_RE = re.compile(r"(a|b|rc|dev)\d*$", re.IGNORECASE)
+PRERELEASE_RE = re.compile(r"(a|b|rc)\d*$", re.IGNORECASE)
+DEV_RE = re.compile(r"\.dev\d+$")
+# A release, optionally with a pre-release segment: 1.2.3, 1.2.3rc1.
+RELEASE_RE = re.compile(r"(\d+(?:\.\d+)*)(?:(a|b|rc)(\d+))?")
 MAIN = "main"
 
 
@@ -46,6 +52,11 @@ def main():
 
     check_main()
     version = read_version(Path("pyproject.toml").read_text())
+    if DEV_RE.search(version):
+        die(
+            f"{version} is a development version, which is never released; "
+            "bump to a release version with bump-version in a release PR"
+        )
     tag = "v" + version
     bump = find_bump_commit(version)
     notes = bump_notes(bump, version)
@@ -84,6 +95,7 @@ def main():
     if github and not released:
         create_release(tag, notes, prerelease)
     print(f"Released {tag}.")
+    print(next_dev_message(version))
 
 
 # Checks
@@ -206,6 +218,36 @@ def create_release(tag, notes, prerelease):
     if prerelease:
         flags.append("--prerelease")
     run("gh", "release", "create", tag, "--verify-tag", *flags)
+
+
+def next_dev_message(version):
+    nxt = next_dev_version(version)
+    if nxt is None:
+        return (
+            "Next: start a .devN version as the first commit on your work "
+            "branch (bump-version X.Y.Z.devN)."
+        )
+    return (
+        f"Next: start {nxt} as the first commit on your work branch: bump-version {nxt}"
+    )
+
+
+def next_dev_version(version):
+    """The development version that sorts after VERSION and before any
+    release that can follow it: the next patch's .dev0 after a final
+    release (1.2.3 -> 1.2.4.dev0, 1.0 -> 1.0.1.dev0), the next
+    pre-release's after a pre-release (1.2.3rc1 -> 1.2.3rc2.dev0). None
+    for other shapes (post-releases, local versions)."""
+    match = RELEASE_RE.fullmatch(version)
+    if not match:
+        return None
+    release, pre, pre_n = match.groups()
+    if pre:
+        return f"{release}{pre}{int(pre_n) + 1}.dev0"
+    parts = release.split(".")
+    parts += ["0"] * (3 - len(parts))
+    parts[-1] = str(int(parts[-1]) + 1)
+    return ".".join(parts) + ".dev0"
 
 
 # Helpers

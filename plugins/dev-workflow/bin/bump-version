@@ -5,8 +5,14 @@ bump-version: Commit a version bump, with its release notes, on a PR branch.
 Usage:
     bump-version VERSION [FILE]   # read release notes from FILE
     bump-version VERSION          # read release notes from stdin
+    bump-version X.Y.Z.devN       # start a development version; no notes
 
 Behaves like `cat [FILE]`: reads from FILE when given, otherwise stdin.
+
+A development version (ending in .devN) is never released. Start one as
+the first commit after a release, so later commits do not carry the
+released version: the commit is "Start VERSION", reads no notes, and may
+sit anywhere in a PR. release-version prints which one to start.
 
 Sets `version = "VERSION"` in pyproject.toml and commits it as
 "Bump version to VERSION", with the release notes as the commit body. The
@@ -42,6 +48,7 @@ import sys
 from pathlib import Path
 
 VERSION_RE = re.compile(r'^version\s*=\s*"([^"]*)"', re.MULTILINE)
+DEV_RE = re.compile(r"\.dev\d+$")
 
 
 def main():
@@ -51,7 +58,10 @@ def main():
     version = args[0]
     if version.startswith("v"):
         die(f"give the version without the tag's v: {version[1:]}")
-    notes = read_notes(args[1] if len(args) == 2 else None)
+    dev = bool(DEV_RE.search(version))
+    if dev and len(args) == 2:
+        die("a development version takes no release notes")
+    notes = None if dev else read_notes(args[1] if len(args) == 2 else None)
 
     pyproject = Path("pyproject.toml")
     if not pyproject.exists():
@@ -60,7 +70,8 @@ def main():
     match = VERSION_RE.search(content)
     if not match:
         die('no version = "..." field found in pyproject.toml')
-    if match.group(1) == version:
+    old = match.group(1)
+    if old == version:
         die(f"the version is already {version}")
 
     check_branch(version)
@@ -77,12 +88,14 @@ def main():
             die("uv lock failed; pyproject.toml restored")
         files.append("uv.lock")
 
+    if dev:
+        subject = f"Start {version}"
+        body = f"Development after {old}. A .dev version is never released."
+    else:
+        subject, body = f"Bump version to {version}", notes
     try:
         subprocess.run(["git", "add", *files], check=True)
-        subprocess.run(
-            ["git", "commit", "-m", f"Bump version to {version}", "-m", notes],
-            check=True,
-        )
+        subprocess.run(["git", "commit", "-m", subject, "-m", body], check=True)
     except subprocess.CalledProcessError as e:
         die(f"git command failed: {e}")
 

@@ -49,6 +49,9 @@ unedited unless you share them:
   exactly one tree: the bump commit and the merge commit share both, and
   `release` refuses otherwise. Tags are `vVERSION`; the release notes live in
   the bump commit's body and become the tag message and the GitHub Release.
+  Right after a release, the work branch starts a development version
+  (`X.Y.Z.devN`, never released), so no later commit carries the released
+  version; `merge-pr` refuses a PR that changes files without one.
 - **Fixup commits, autosquashed.** `review-fix` folds each fix into the branch
   commit it corrects, using `git rebase --autosquash` (Git 2.44 or later).
   Before each session it tags the current head `tNN` so the original can be

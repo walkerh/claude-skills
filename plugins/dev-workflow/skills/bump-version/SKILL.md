@@ -34,6 +34,16 @@ both hold the new version, so they must hold the same files:
 `merge-pr` refuses to merge a version-bump PR that breaks these rules, and
 `release-version` checks the tree again before tagging.
 
+## Development versions
+
+Between releases the version is a development version, `X.Y.Z.devN`,
+which is never released. The `release` skill starts one right after each
+release (`bump-version 0.2.1.dev0`), so commits after a release do not
+carry its version; `merge-pr` refuses a PR that changes files while main's
+version is still a tagged release. A `.dev` bump takes no release notes,
+commits as `Start VERSION`, and may sit anywhere in a PR. If the user asks
+for one directly, run `bump-version X.Y.Z.devN` and skip the steps below.
+
 ## Steps
 
 1. Determine the target version from the invocation args (e.g.,
