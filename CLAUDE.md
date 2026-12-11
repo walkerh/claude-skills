@@ -19,6 +19,10 @@ The repo has three independently versioned components:
   feature, major for a breaking change (e.g. `0.2.0` → `0.3.0-beta1` for
   a feature). Later commits before the next release keep that version,
   or raise it if a bigger change lands.
+- A development version (`X.Y.Z.devN`, e.g. `0.2.1.dev0`) also counts
+  as a pre-release. Use it when the change is not yet known: start at
+  the next patch, and replace it with a `-betaN` or release version
+  once the change is chosen.
 - Release tags are annotated and named with the plugin name, `-v`, and
   the version, e.g. `dev-workflow-v0.2.0`, on the commit that sets the
   release version. A commit that releases both plugins gets one tag for
