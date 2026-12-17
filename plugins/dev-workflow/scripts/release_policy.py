@@ -7,6 +7,10 @@ A project releases from pyproject.toml when there is evidence of it: a
 [build-system] table, v* tags on origin, or a "Bump version to VERSION"
 commit as the PR's head. A [tool.dev-workflow] releases setting
 overrides the evidence either way.
+
+A Claude Code plugin (.claude-plugin/plugin.json) always releases: a
+change to a release version is a release PR, and a change to a SemVer
+pre-release starts a working version.
 """
 
 import re
@@ -71,6 +75,24 @@ def classify(
             "[tool.dev-workflow] releases = false to say so"
         )
     return verdict
+
+
+def classify_plugin(old: str | None, new: str | None) -> Verdict:
+    """Classify a plugin's version change from its plugin.json version at
+    origin/main (old) and at HEAD (new), each None if absent. A plugin
+    always releases; its SemVer pre-releases are working versions, never
+    released, like a .devN version."""
+    if new is None:
+        return Verdict(NO_VERSION)
+    verdict = Verdict(UNCHANGED, old, new, releases=True)
+    if new == old:
+        return verdict
+    verdict.kind = DEV if is_semver_prerelease(new) else RELEASE
+    return verdict
+
+
+def is_semver_prerelease(version: str) -> bool:
+    return "-" in version.split("+", 1)[0]
 
 
 def is_dev(version: str) -> bool:

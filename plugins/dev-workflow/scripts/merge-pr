@@ -10,33 +10,51 @@ switch to main, pull the latest changes, and optionally delete the local branch.
 Every PR is merged only if GitHub's PR head is the local HEAD, so a failed
 or forgotten push cannot merge an older head.
 
-In a project that releases from pyproject.toml, a PR that changes the
-version there is a release PR (made with the dev-workflow plugin's
-bump-version). A version must name one tree, so such a PR is merged only if
-its last commit is "Bump version to VERSION" and origin/main is an ancestor
-of it (the merge commit then changes no files). After the merge, the release skill (release-version) tags the
-merge commit on main and publishes the release.
+A PR that changes a version to a release version is a release PR (made
+with the dev-workflow plugin's bump-version). The version lives in
+pyproject.toml, or for a Claude Code plugin in .claude-plugin/plugin.json.
+A version must name one tree, so a release PR is merged only if it
+releases one version, its last commit is the bump ("Bump version to
+VERSION", or "Bump NAME to VERSION" for a plugin), and origin/main is an
+ancestor of it (the merge commit then changes no files). After the merge,
+the release skill (release-version) tags the merge commit on main and
+publishes the release.
 
-For the same reason, a PR that leaves the version alone is refused while
-main's version is a release that origin has tagged (vVERSION): commits
-after a release must move to a development version (X.Y.Z.devN, never
-released) first. A PR that starts one is not a release PR.
+For the same reason, a PR is refused if it adds commits under a version
+that origin has tagged as released: vVERSION for pyproject.toml, or
+NAME-vVERSION for a plugin whose directory the PR changes. Commits after
+a release must move to a development version first (X.Y.Z.devN, or a
+plugin's SemVer pre-release; never released). A PR that starts one is
+not a release PR.
 
-A project releases when there is evidence of it: a [build-system] table,
-v* tags on origin, or a bump commit at the PR's head. Set
-[tool.dev-workflow] releases = false (or true) to override that. Without
-the evidence, a version change is merged with a warning.
+A plugin always releases. A project releases from pyproject.toml when
+there is evidence of it: a [build-system] table, v* tags on origin, or a
+bump commit at the PR's head. Set [tool.dev-workflow] releases = false
+(or true) to override that. Without the evidence, a version change is
+merged with a warning.
 """
 
+import json
 import re
 import sys
 import tomllib
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 import click
 from plumbum import ProcessExecutionError
 from plumbum.cmd import gh, git
-from release_policy import DEV, NO_VERSION, NOT_RELEASE, UNCHANGED, classify, is_dev
+from release_policy import (
+    DEV,
+    NO_VERSION,
+    NOT_RELEASE,
+    RELEASE,
+    UNCHANGED,
+    classify,
+    classify_plugin,
+    is_dev,
+)
+
+PLUGIN_JSON = ".claude-plugin/plugin.json"
 
 
 @click.command(context_settings={"help_option_names": ["-h", "--help"]})
@@ -77,14 +95,14 @@ def main(skip_check: bool, preserve_branch: bool, merge_file: Path | None) -> No
         subject, body = read_merge_txt(merge_file)
         verify_merge_subject(subject, pr_number, branch_name, skip_check)
         verify_pushed()
-        version = verify_release_shape()
+        tag = verify_release_shape()
         merge_pr(subject, body, branch_name, preserve_branch)
 
         print("✓ Successfully merged PR and cleaned up branches")
-        if version:
+        if tag:
             print(
                 f"→ Next: run the release skill (release-version) on main to tag "
-                f"v{version} and publish it"
+                f"{tag} and publish it"
             )
 
     except ProcessExecutionError as e:
@@ -158,12 +176,51 @@ def verify_pushed() -> None:
 
 
 def verify_release_shape() -> str | None:
-    """If the PR changes the project version, check that it can be merged
-    without the version naming two trees. Returns the new version, or None
-    for a PR that leaves the version alone."""
+    """If the PR changes a version, check that it can be merged without
+    the version naming two trees. Returns the tag the release will get, or
+    None for a PR that releases nothing."""
     print("→ Checking for a version bump...")
     git("fetch", "--quiet", "origin", "main")
     head_subject = git("log", "-1", "--format=%s").strip()
+    # Each release as (tag, the bump commit's subject).
+    releases = [*pyproject_release(head_subject), *plugin_releases()]
+    if not releases:
+        return None
+    if len(releases) > 1:
+        tags = ", ".join(tag for tag, _ in releases)
+        print(
+            f"✗ Error: this PR releases {tags}; release one version per PR, "
+            "since the bump must be the last commit",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+    [(tag, bump_subject)] = releases
+
+    problems = []
+    if head_subject != bump_subject:
+        problems.append(
+            f"the last commit is {head_subject!r}, not {bump_subject!r}; make "
+            "the bump the last commit (bump-version)"
+        )
+    rc, _, _ = git["merge-base", "--is-ancestor", "origin/main", "HEAD"].run(
+        retcode=None
+    )
+    if rc != 0:
+        problems.append(
+            "origin/main has moved since the branch; rebase onto it and redo the "
+            "bump, so the merge commit changes no files"
+        )
+    if problems:
+        print(f"✗ Error: {tag} would name more than one tree:", file=sys.stderr)
+        for problem in problems:
+            print(f"  - {problem}", file=sys.stderr)
+        sys.exit(1)
+    print("  Bump is the head and level with origin/main")
+    return tag
+
+
+def pyproject_release(head_subject: str) -> list[tuple[str, str]]:
+    """The release pyproject.toml makes, as [(tag, bump subject)], or []."""
     has_v_tags = bool(git("ls-remote", "--tags", "origin", "refs/tags/v*").strip())
     try:
         verdict = classify(
@@ -177,61 +234,85 @@ def verify_release_shape() -> str | None:
     old, new = verdict.old, verdict.new
     if verdict.kind == NO_VERSION:
         print("  No project version")
-        return None
+        return []
     if verdict.kind == UNCHANGED:
         if verdict.releases:
-            verify_not_released(old)
-        print("  Not a release PR")
-        return None
+            verify_not_released(f"v{old}", old, next_dev_version(old) or "X.Y.Z.devN")
+        print("  Project version unchanged")
+        return []
     if verdict.kind == DEV:
-        print(f"  Starts development version {new}; not a release PR")
-        return None
+        print(f"  Starts development version {new}")
+        return []
     if verdict.kind == NOT_RELEASE:
-        print(f"  Version {old} → {new}; not a release PR")
-        return None
-    print(f"  Release PR: {old} → {new}")
-
-    problems = []
-    if head_subject != f"Bump version to {new}":
-        problems.append(
-            f"the last commit is {head_subject!r}, not the bump; make the bump "
-            "the last commit (bump-version)"
-        )
-    rc, _, _ = git["merge-base", "--is-ancestor", "origin/main", "HEAD"].run(
-        retcode=None
-    )
-    if rc != 0:
-        problems.append(
-            "origin/main has moved since the branch; rebase onto it and redo the "
-            "bump, so the merge commit changes no files"
-        )
-    if problems:
-        print(f"✗ Error: version {new} would name more than one tree:", file=sys.stderr)
-        for problem in problems:
-            print(f"  - {problem}", file=sys.stderr)
-        sys.exit(1)
-    print("  Bump is the head and level with origin/main")
-    return new
+        print(f"  Version {old} → {new}; not a release")
+        return []
+    print(f"  Release: {old} → {new}")
+    return [(f"v{new}", f"Bump version to {new}")]
 
 
-def verify_not_released(version: str) -> None:
-    """Refuse to add commits under a version origin has released."""
+def plugin_releases() -> list[tuple[str, str]]:
+    """The releases plugin.json files make, as [(tag, bump subject)]."""
+    changed = set(lines(git("diff", "--name-only", "origin/main...HEAD")))
+    releases = []
+    for path in plugin_json_paths():
+        plugin_dir = str(PurePosixPath(path).parent.parent)
+        prefix = "" if plugin_dir == "." else plugin_dir + "/"
+        old_data, new_data = json_at("origin/main", path), json_at("HEAD", path)
+        name = new_data.get("name", plugin_dir)
+        verdict = classify_plugin(old_data.get("version"), new_data.get("version"))
+        old, new = verdict.old, verdict.new
+        if verdict.kind == UNCHANGED:
+            if any(f.startswith(prefix) for f in changed):
+                start = f"--file {plugin_dir} {next_plugin_dev_version(old)}"
+                verify_not_released(f"{name}-v{old}", old, start)
+            continue
+        if verdict.kind == DEV:
+            print(f"  {name}: starts working version {new}")
+        elif verdict.kind == RELEASE:
+            print(f"  {name}: release {old} → {new}")
+            releases.append((f"{name}-v{new}", f"Bump {name} to {new}"))
+    return releases
+
+
+def verify_not_released(tag: str, version: str, start: str) -> None:
+    """Refuse to add commits under a version origin has released as TAG.
+    START names the development version to move to first."""
     if is_dev(version):
         return
-    tag = git("ls-remote", "--tags", "origin", f"refs/tags/v{version}").strip()
-    if not tag:
+    if not git("ls-remote", "--tags", "origin", f"refs/tags/{tag}").strip():
         return
-    nxt = next_dev_version(version) or "X.Y.Z.devN"
     print(
-        f"✗ Error: main's version {version} is the released v{version}, and this "
+        f"✗ Error: main's version {version} is the released {tag}, and this "
         "PR adds commits under it, so it would name more than one tree.",
         file=sys.stderr,
     )
     print(
-        f"  Start a development version first: bump-version {nxt}",
+        f"  Start a development version first: bump-version {start}",
         file=sys.stderr,
     )
     sys.exit(1)
+
+
+def plugin_json_paths() -> list[str]:
+    """Every plugin.json tracked at HEAD, at the root or in a directory."""
+    tracked = lines(git("ls-files", "--", PLUGIN_JSON, f"*/{PLUGIN_JSON}"))
+    return [p for p in tracked if p == PLUGIN_JSON or p.endswith("/" + PLUGIN_JSON)]
+
+
+def json_at(ref: str, path: str) -> dict:
+    """The JSON file at ref, parsed, or {} if absent or unparseable."""
+    rc, out, _ = git["show", f"{ref}:{path}"].run(retcode=None)
+    if rc != 0:
+        return {}
+    try:
+        data = json.loads(out)
+    except ValueError:
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def lines(text: str) -> list[str]:
+    return [line for line in text.splitlines() if line]
 
 
 def next_dev_version(version: str) -> str | None:
@@ -247,6 +328,15 @@ def next_dev_version(version: str) -> str | None:
     parts += ["0"] * (3 - len(parts))
     parts[-1] = str(int(parts[-1]) + 1)
     return ".".join(parts) + ".dev0"
+
+
+def next_plugin_dev_version(version: str) -> str:
+    """As release-version computes it for a plugin: 1.2.3 -> 1.2.4-dev.0."""
+    match = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)", version)
+    if not match:
+        return "X.Y.Z-dev.0"
+    major, minor, patch = match.groups()
+    return f"{major}.{minor}.{int(patch) + 1}-dev.0"
 
 
 def pyproject_at(ref: str) -> dict | None:

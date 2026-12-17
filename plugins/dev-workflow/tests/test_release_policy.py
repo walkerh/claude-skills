@@ -8,6 +8,7 @@ from release_policy import (
     RELEASE,
     UNCHANGED,
     classify,
+    classify_plugin,
 )
 
 BUILD = {"requires": ["uv_build"], "build-backend": "uv_build"}
@@ -94,6 +95,25 @@ def test_bad_setting_raises():
     new["tool"] = {"dev-workflow": {"releases": "no"}}
     with pytest.raises(ValueError, match="true or false"):
         classify(pyproject("0.1.0"), new, False, "x")
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "kind"),
+    [
+        ("0.2.0-beta.1", "0.2.0", RELEASE),
+        (None, "0.1.0", RELEASE),
+        ("0.2.0", "0.2.1-dev.0", DEV),
+        ("0.2.0", "0.3.0-beta.1", DEV),
+        ("0.2.0", "0.2.0", UNCHANGED),
+        ("0.2.0", None, NO_VERSION),
+        ("0.2.0", "0.2.1+build.5", RELEASE),
+    ],
+)
+def test_classify_plugin(old, new, kind):
+    verdict = classify_plugin(old, new)
+    assert verdict.kind == kind
+    if kind != NO_VERSION:
+        assert verdict.releases is True
 
 
 # Helpers
