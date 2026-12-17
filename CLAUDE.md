@@ -12,16 +12,22 @@ The repo has three independently versioned components:
 
 ### Plugins
 
+- Plugin versions follow [SemVer 2.0.0](https://semver.org/) strictly.
+  Pre-release identifiers are dot-separated, with the number as its own
+  identifier (`-beta.1`, `-dev.0`, not `-beta1`), so `beta.10` sorts
+  after `beta.2`. Python's `.devN` and `b1` forms belong only in
+  `pyproject.toml`.
 - A release version (no pre-release suffix, e.g. `0.2.0`) appears in
   exactly one commit: the one that sets it.
 - The first commit after a release must bump the plugin's version to the
   next pre-release, chosen by the change: patch for a fix, minor for a
-  feature, major for a breaking change (e.g. `0.2.0` → `0.3.0-beta1` for
-  a feature). Later commits before the next release keep that version,
-  or raise it if a bigger change lands.
-- A development version (`X.Y.Z.devN`, e.g. `0.2.1.dev0`) also counts
+  feature, major for a breaking change (e.g. `0.2.0` → `0.3.0-beta.1`
+  for a feature). While the major version is 0, a breaking change bumps
+  the minor version. Later commits before the next release keep that
+  version, or raise it if a bigger change lands.
+- A development version (`X.Y.Z-dev.N`, e.g. `0.2.1-dev.0`) also counts
   as a pre-release. Use it when the change is not yet known: start at
-  the next patch, and replace it with a `-betaN` or release version
+  the next patch, and replace it with a `-beta.N` or release version
   once the change is chosen.
 - Release tags are annotated and named with the plugin name, `-v`, and
   the version, e.g. `dev-workflow-v0.2.0`, on the commit that sets the
