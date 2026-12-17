@@ -1,6 +1,6 @@
 [project]
 name = "claude-skills"
-version = "0.1.5"
+version = "0.1.6"
 description = "Claude Code skills for git release workflow and project note-keeping"
 requires-python = ">=3.11"
 
@@ -14,9 +14,14 @@ dev = [
     "rumdl>=0.4.2",
 ]
 
+# The version above names the Python tooling and is never released; the
+# plugins are versioned in their plugin.json files. See CLAUDE.md.
+[tool.dev-workflow]
+releases = false
+
 [tool.pytest.ini_options]
 testpaths = ["plugins", "tests"]
-pythonpath = ["scripts"]
+pythonpath = ["scripts", "plugins/dev-workflow/scripts"]
 addopts = "-q"
 
 [tool.ruff]
