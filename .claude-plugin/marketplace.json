@@ -8,7 +8,7 @@
     {
       "name": "dev-workflow",
       "source": "./plugins/dev-workflow",
-      "description": "Version bumping, pull request creation, review-and-fix rounds, and worktree validation.",
+      "description": "Release PRs and GitHub Releases, pull request creation and landing, review-and-fix rounds, and worktree validation.",
       "category": "workflow"
     },
     {
