@@ -32,13 +32,16 @@ not run it on your own initiative, and do not merge any other way.
   If there is none, stop and suggest `release-pr`.
 - `local/merge.txt` exists (`merge-pr` reads it). If not, stop and
   suggest `release-pr`, which writes it.
-- Note whether this is a release PR: the head commit's subject
-  (`git log -1 --format=%s`) is `Bump version to VERSION`.
+- Note whether this is a release PR: a branch commit
+  (`git log --format='%h %s' origin/main..HEAD`) has the subject
+  `Bump version to VERSION`, or `Bump NAME to VERSION` for a plugin.
+  Note the newest such commit as BUMP. It need not be the head:
+  `review-fix` can commit after it.
 
 ### 1. Prune the branch rules
 
 Find `## Branch: BRANCH` for the current branch in `REVIEW.md`. If
-there is no such section, or no `REVIEW.md`, skip to step 3.
+there is no such section, or no `REVIEW.md`, skip to step 2.
 
 Show its rules and ask, rule by rule, whether to **promote** each to
 the durable **Scope** or **Settled** sections or **drop** it. Recommend
@@ -49,18 +52,19 @@ any rules were promoted, list them in the body.
 
 ### 2. Keep the bump last (release PRs only)
 
-`merge-pr` requires a release PR's head to be its bump commit, so the
-prune has to go under it. If step 1 made a commit on a release PR:
+`merge-pr` requires a release PR's head to be its bump commit, so
+commits after BUMP (the prune from step 1, or `review-fix` commits)
+have to go under it. If BUMP is not `HEAD` on a release PR:
 
-1. Save the bump's notes: `git log -1 --format=%b HEAD~1` (the bump is
-   now one below the prune) to `local/release-notes.txt`. Its first
-   line is the release title.
-2. Move the prune below the bump: `git rebase --onto HEAD~2 HEAD~1`
-   replays only the prune onto the bump's parent, dropping the bump.
-   If it conflicts, `git rebase --abort` and stop.
+1. Save the bump's notes: `git log -1 --format=%b BUMP` to
+   `local/release-notes.txt`. Its first line is the release title.
+2. Move the later commits below the bump:
+   `git rebase --onto BUMP^ BUMP` replays them onto the bump's parent,
+   dropping the bump. If it conflicts, `git rebase --abort` and stop.
 3. Redo the bump with the same notes, as the `bump-version` skill
-   describes: `bump-version VERSION local/release-notes.txt`. Its
-   checks (clean tree, level with `origin/main`) apply.
+   describes: `bump-version VERSION local/release-notes.txt`, with
+   `--file PLUGIN_DIR` before `VERSION` for a plugin. Its checks (clean
+   tree, level with `origin/main`) apply.
 
 The old bump commit stays in the reflog. Delete `local/release-notes.txt`
 once the bump is committed.

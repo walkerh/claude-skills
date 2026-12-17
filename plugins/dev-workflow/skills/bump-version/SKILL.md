@@ -1,6 +1,6 @@
 ---
 name: bump-version
-description: Commit a version bump in pyproject.toml (and uv.lock), with AI-composed release notes, as the last commit of a release PR branch. Tagging and publishing happen after the merge, with the release skill.
+description: Commit a version bump in pyproject.toml (and uv.lock) or a Claude Code plugin's plugin.json, with AI-composed release notes, as the last commit of a release PR branch. Tagging and publishing happen after the merge, with the release skill.
 ---
 
 # Bump Version
@@ -14,9 +14,28 @@ the release from those notes.
 
 The primary job of this skill is to compose meaningful release notes, then
 hand off the mechanical steps to the `bump-version` script. The value is in
-the AI-composed notes; the script edits `pyproject.toml`, runs `uv lock` when
-git tracks a `uv.lock` (do not run it separately), and commits. It does not
-tag. Fail immediately if the script exits non-zero.
+the AI-composed notes; the script edits the version file, runs `uv lock` when
+it is `pyproject.toml` and git tracks a `uv.lock` (do not run it
+separately), and commits. It does not tag. Fail immediately if the script
+exits non-zero.
+
+## Version files
+
+The script's `--file PATH` names the version file, relative to the repo
+root: `pyproject.toml` (the default), a Claude Code plugin's
+`.claude-plugin/plugin.json`, or the plugin's directory. They differ in
+naming:
+
+| | `pyproject.toml` | plugin `NAME` |
+|---|---|---|
+| Versions | PEP 440 | SemVer 2.0.0 |
+| Bump commit | `Bump version to VERSION` | `Bump NAME to VERSION` |
+| Tag | `vVERSION` | `NAME-vVERSION` |
+| Never released | `X.Y.Z.devN` | any pre-release (`-beta.N`, `-dev.N`) |
+
+One version file per release PR: a version must name one tree, and only
+one bump can be the last commit. A repo with several plugins releases
+each in its own PR.
 
 ## The release-PR shape
 
@@ -37,7 +56,8 @@ both hold the new version, so they must hold the same files:
 ## Projects that do not release
 
 Some projects keep a version in `pyproject.toml` that is never released,
-such as a repo that versions only its tooling there. They declare it:
+such as a repo that versions only its tooling there (and may release
+plugins from `plugin.json` instead). They declare it:
 
 ```toml
 [tool.dev-workflow]
@@ -52,18 +72,23 @@ at the PR's head. Otherwise it warns and merges.
 
 ## Development versions
 
-Between releases the version is a development version, `X.Y.Z.devN`,
-which is never released. The `release` skill starts one right after each
-release (`bump-version 0.2.1.dev0`), so commits after a release do not
-carry its version; `merge-pr` refuses a PR that changes files while main's
-version is still a tagged release. A `.dev` bump takes no release notes,
-commits as `Start VERSION`, and may sit anywhere in a PR. If the user asks
-for one directly, run `bump-version X.Y.Z.devN` and skip the steps below.
+Between releases the version is a development version, `X.Y.Z.devN`
+(for a plugin, a SemVer pre-release such as `X.Y.Z-beta.N` or
+`X.Y.Z-dev.N`), which is never released. The `release` skill names one to
+start right after each release (`bump-version 0.2.1.dev0`, or
+`bump-version --file plugins/NAME 0.2.1-dev.0`), so commits after a
+release do not carry its version; `merge-pr` refuses a PR that changes
+files under a version that is still a tagged release. A development bump
+takes no release notes, commits as `Start VERSION` (`Start NAME VERSION`),
+and may sit anywhere in a PR. If the user asks for one directly, run the
+script with that version and skip the steps below.
 
 ## Steps
 
 1. Determine the target version from the invocation args (e.g.,
-   `/bump-version 1.2.0`), without a leading `v`.
+   `/bump-version 1.2.0`), without a leading `v`, and the version file.
+   If the repo has `.claude-plugin/plugin.json` files and the user did not
+   name one, ask which plugin, or whether it is `pyproject.toml`.
 
 2. Check the branch:
    - It must not be `main`. If the user is on the standing `claude` branch,
@@ -75,10 +100,13 @@ for one directly, run `bump-version X.Y.Z.devN` and skip the steps below.
      `origin/main` first.
 
 3. Gather context:
-   - Read `pyproject.toml` to confirm the current version.
-   - Run `git tag --sort=-version:refname` to find the most recent tag.
+   - Read the version file to confirm the current version.
+   - Find the most recent release tag for it:
+     `git tag --list 'v*' --sort=-version:refname`, or `'NAME-v*'` for a
+     plugin.
    - Run `git log <last-tag>..HEAD --oneline` (or all commits if no tags
-     exist) to see what the release contains.
+     exist) to see what the release contains. For a plugin, add
+     `-- PLUGIN_DIR` to see only its commits.
 
 4. Compose the release notes:
    - The first line is the release title, e.g. `fsbrowse 0.2.0: the filter`.
@@ -99,6 +127,8 @@ for one directly, run `bump-version X.Y.Z.devN` and skip the steps below.
    EOF
    ```
 
+   For a plugin, add `--file PLUGIN_DIR` before `VERSION`.
+
    Stop immediately if the script exits non-zero and surface the error to
    the user.
 
@@ -106,8 +136,9 @@ for one directly, run `bump-version X.Y.Z.devN` and skip the steps below.
    the plugin is enabled. If it is not found, invoke it explicitly as
    `"${CLAUDE_PLUGIN_ROOT}/bin/bump-version"`.
 
-6. Confirm with `git show --stat HEAD`: the subject `Bump version to VERSION`,
-   the notes as the body, and `pyproject.toml` (plus `uv.lock` if tracked).
+6. Confirm with `git show --stat HEAD`: the subject `Bump version to VERSION`
+   (`Bump NAME to VERSION`), the notes as the body, and the version file
+   (plus `uv.lock` if tracked).
 
 7. Tell the user the next steps: open the PR with `release-pr`, merge it with
    `merge-pr`, then run the `release` skill on main to tag and publish.

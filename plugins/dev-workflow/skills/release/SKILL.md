@@ -1,6 +1,6 @@
 ---
 name: release
-description: Tag and publish a release after its version-bump PR has merged - checks that the version names a single tree and the lockfile is current, tags the merge commit on main, pushes the tag, and creates the GitHub Release. Use when the user says "release", "tag the release", or "publish VERSION" after merging a bump PR.
+description: Tag and publish a release (of a Python project or a Claude Code plugin) after its version-bump PR has merged - checks that the version names a single tree and the lockfile is current, tags the merge commit on main, pushes the tag, and creates the GitHub Release. Use when the user says "release", "tag the release", or "publish VERSION" after merging a bump PR.
 ---
 
 # Release
@@ -16,16 +16,23 @@ step of the release workflow:
 The tag goes on main, so `git describe main` names the release exactly. The
 bump commit and the merge commit share one version, and the script refuses
 unless they also share one tree. Afterwards the first commit on the work
-branch moves to a development version (`X.Y.Z.devN`, never released), so
-no later commit carries the released version either.
+branch moves to a development version (`X.Y.Z.devN`, or a plugin's
+SemVer pre-release; never released), so no later commit carries the
+released version either.
 
-A project whose `pyproject.toml` sets `[tool.dev-workflow] releases =
-false` does not release from it, and `release-version` refuses to run.
+The version file is `pyproject.toml` or a Claude Code plugin's
+`.claude-plugin/plugin.json`; see "Version files" in the `bump-version`
+skill. A plugin's tag is `NAME-vVERSION`. A project whose
+`pyproject.toml` sets `[tool.dev-workflow] releases = false` does not
+release from it, and `release-version` refuses to run on it.
 
 ## Steps
 
 1. Make sure the user is on `main`, up to date (`git switch main`,
-   `git pull --ff-only`), with a clean working tree.
+   `git pull --ff-only`), with a clean working tree. Find which version
+   file the merged PR bumped: the merge commit's second parent is the
+   bump (`git log -1 --format=%s HEAD^2`), `Bump version to VERSION` for
+   `pyproject.toml` or `Bump NAME to VERSION` for plugin `NAME`.
 
 2. Run the checks and show the plan:
 
@@ -33,12 +40,14 @@ false` does not release from it, and `release-version` refuses to run.
    release-version --dry-run
    ```
 
-   It finds the commit that set the version (subject `Bump version to
-   VERSION`), checks that every commit from it to HEAD has HEAD's tree,
-   checks a tracked `uv.lock` with `uv lock --check`, and lists the steps
-   still to do: create the annotated tag `vVERSION` on HEAD, push it, and,
-   when origin is on GitHub, create the GitHub Release (marked pre-release
-   for a, b, rc, and dev versions).
+   For a plugin, add `--file PLUGIN_DIR` (here and in step 4).
+
+   It finds the commit that set the version (the bump subject above),
+   checks that every commit from it to HEAD has HEAD's tree, checks a
+   tracked `uv.lock` with `uv lock --check` (`pyproject.toml` only), and
+   lists the steps still to do: create the annotated tag on HEAD, push
+   it, and, when origin is on GitHub, create the GitHub Release (marked
+   pre-release for PEP 440 a, b, and rc versions).
 
    If it fails, stop and explain. A failed single-tree check cannot be
    fixed in place: the merged version names two trees, so the remedy is a
@@ -63,15 +72,19 @@ false` does not release from it, and `release-version` refuses to run.
    when the plugin is enabled. If it is not found, invoke it explicitly as
    `"${CLAUDE_PLUGIN_ROOT}/bin/release-version"`.
 
-5. Confirm with `git describe main` (it prints just `vVERSION`) and, for a
-   GitHub repo, `gh release view vVERSION`. Give the user the release URL.
+5. Confirm with `git describe --match 'TAG_PREFIX*' main`, where the
+   prefix is `v` or `NAME-v` (it prints just the tag), and, for a GitHub
+   repo, `gh release view TAG`. Give the user the release URL.
 
 6. Start the next development version, so commits after the release do
-   not carry its version (`merge-pr` refuses a PR that changes files while
-   main's version is still a tagged release):
+   not carry its version (`merge-pr` refuses a PR that changes files under
+   a version that is still a tagged release):
    - Switch to the work branch: the standing `claude` branch if the repo
      has one (fast-forward it to main first), otherwise ask which branch.
    - Run the command `release-version` printed, e.g.
-     `bump-version 0.2.1.dev0`. A `.dev` version takes no notes; the
-     commit is `Start 0.2.1.dev0`.
+     `bump-version 0.2.1.dev0` or
+     `bump-version --file plugins/NAME/.claude-plugin/plugin.json 0.2.1-dev.0`.
+     A development version takes no notes; the commit is `Start VERSION`
+     (`Start NAME VERSION`). If the project's conventions call for a
+     different working version (say, the next `-beta.1`), use that.
    - Leave it unpushed: it goes out with the next PR.

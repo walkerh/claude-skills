@@ -39,15 +39,18 @@ merge title format. See the plugin README if any of those are unfamiliar.
 
    - Check if branch tracks a remote with `git branch -vv`
 
-   - Check whether the branch changes the project version: compare
-     `version` in `git show origin/main:pyproject.toml` with the working
-     copy. If it does, and the project releases (see "Projects that do
-     not release" in the `bump-version` skill; `[tool.dev-workflow]
-     releases = false` means it does not, and the PR is an ordinary one),
-     this is a release PR, and it must have the shape the `bump-version`
-     skill describes:
-     - The last commit is `Bump version to VERSION` (`git log -1
-       --format=%s`), with the release notes as its body.
+   - Check whether the branch changes a version: compare `version` in
+     `git show origin/main:pyproject.toml` with the working copy, and do
+     the same for each `.claude-plugin/plugin.json`. It is a release PR
+     if a plugin moves to a release version (not a SemVer pre-release), or
+     if `pyproject.toml` does and the project releases (see "Projects that
+     do not release" in the `bump-version` skill; `[tool.dev-workflow]
+     releases = false` means it does not, and the PR is an ordinary one).
+     A release PR releases one version, and it must have the shape the
+     `bump-version` skill describes:
+     - The last commit is the bump (`git log -1 --format=%s`): `Bump
+       version to VERSION`, or `Bump NAME to VERSION` for a plugin, with
+       the release notes as its body.
      - The branch is level with main: `git fetch origin main`, then
        `git merge-base --is-ancestor origin/main HEAD` succeeds.
 
