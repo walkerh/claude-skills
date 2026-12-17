@@ -5,10 +5,12 @@ does with uv.lock without resolving anything.
 """
 
 import pytest
-from conftest import PYPROJECT
+from conftest import PLUGIN_DIR, PLUGIN_JSON, PYPROJECT
 from gitutil import add_script, commit_file, git, run_tool
 
 NOTES = "demo 0.2.0\n\n- A change"
+PLUGIN_FILE = f"{PLUGIN_DIR}/.claude-plugin/plugin.json"
+BY_DIR = ["--file", PLUGIN_DIR]
 FAKE_UV = """#!/bin/sh
 echo "$@" >> uv-calls.log
 sed 's/^version = .*/version = "bumped"/' uv.lock > uv.lock.new
@@ -133,11 +135,57 @@ def test_refuses_bad_input(branch, bin_dir, version, notes, message):
     assert message in result.stderr
 
 
+def test_plugin_bump_by_directory(plugin_repo, bin_dir):
+    git(plugin_repo, "switch", "-q", "-c", "feature")
+    result = bump(plugin_repo, bin_dir, "0.2.0", file_args=BY_DIR)
+    assert result.returncode == 0, result.stderr
+    assert (plugin_repo / PLUGIN_FILE).read_text() == PLUGIN_JSON.replace(
+        "0.1.0", "0.2.0"
+    )
+    assert changed_files(plugin_repo) == [PLUGIN_FILE]
+    assert git(plugin_repo, "log", "-1", "--format=%s") == "Bump demo to 0.2.0"
+    assert git(plugin_repo, "log", "-1", "--format=%b").strip() == NOTES
+
+
+def test_plugin_prerelease_starts_without_notes(plugin_repo, bin_dir):
+    git(plugin_repo, "switch", "-q", "-c", "feature")
+    result = bump(plugin_repo, bin_dir, "0.2.0-beta.1", "", [f"--file={PLUGIN_FILE}"])
+    assert result.returncode == 0, result.stderr
+    assert git(plugin_repo, "log", "-1", "--format=%s") == "Start demo 0.2.0-beta.1"
+
+
+def test_plugin_bump_ignores_tracked_uv_lock(plugin_repo, bin_dir):
+    git(plugin_repo, "switch", "-q", "-c", "feature")
+    track_uv_lock(plugin_repo)
+    result = bump(plugin_repo, bin_dir, "0.2.0", file_args=BY_DIR)
+    assert result.returncode == 0, result.stderr
+    assert changed_files(plugin_repo) == [PLUGIN_FILE]
+
+
+@pytest.mark.parametrize(
+    ("version", "message"),
+    [("0.2.0.dev0", "not SemVer"), ("0.2.0b1", "not SemVer")],
+)
+def test_plugin_refuses_pep440(plugin_repo, bin_dir, version, message):
+    git(plugin_repo, "switch", "-q", "-c", "feature")
+    result = bump(plugin_repo, bin_dir, version, file_args=BY_DIR)
+    assert result.returncode == 1
+    assert message in result.stderr
+
+
+def test_plugin_refuses_existing_plugin_tag(plugin_repo, bin_dir):
+    git(plugin_repo, "switch", "-q", "-c", "feature")
+    git(plugin_repo, "tag", "demo-v0.2.0")
+    result = bump(plugin_repo, bin_dir, "0.2.0", file_args=BY_DIR)
+    assert result.returncode == 1
+    assert "tag demo-v0.2.0 already exists" in result.stderr
+
+
 # Helpers
 
 
-def bump(repo, bin_dir, version, notes=NOTES):
-    return run_tool("bump-version", repo, bin_dir, version, stdin=notes)
+def bump(repo, bin_dir, version, notes=NOTES, file_args=()):
+    return run_tool("bump-version", repo, bin_dir, *file_args, version, stdin=notes)
 
 
 def track_uv_lock(repo):

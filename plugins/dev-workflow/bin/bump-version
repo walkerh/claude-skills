@@ -3,104 +3,106 @@
 bump-version: Commit a version bump, with its release notes, on a PR branch.
 
 Usage:
-    bump-version VERSION [FILE]   # read release notes from FILE
-    bump-version VERSION          # read release notes from stdin
-    bump-version X.Y.Z.devN       # start a development version; no notes
+    bump-version [--file PATH] VERSION [FILE]  # read release notes from FILE
+    bump-version [--file PATH] VERSION         # read release notes from stdin
+    bump-version [--file PATH] DEV_VERSION     # start a development version
 
 Behaves like `cat [FILE]`: reads from FILE when given, otherwise stdin.
 
-A development version (ending in .devN) is never released. Start one as
-the first commit after a release, so later commits do not carry the
-released version: the commit is "Start VERSION", reads no notes, and may
-sit anywhere in a PR. release-version prints which one to start.
+--file names the version file: pyproject.toml (the default) or a Claude
+Code plugin's .claude-plugin/plugin.json, or a directory holding one of
+them (a plugin's directory). Paths are relative to the repo root, which
+must be the current directory. See version_file.py for how the two
+differ: tag names, commit subjects, and development versions.
 
-Sets `version = "VERSION"` in pyproject.toml and commits it as
-"Bump version to VERSION", with the release notes as the commit body. The
-notes' first line is the release title. If git tracks a uv.lock, runs
-`uv lock` after the edit (the lockfile records the project's own version)
-and commits the lockfile in the same commit; if `uv lock` fails,
-pyproject.toml is restored and nothing is committed.
+A development version (X.Y.Z.devN in pyproject.toml, any SemVer
+pre-release in plugin.json) is never released. Start one as the first
+commit after a release, so later commits do not carry the released
+version: the commit is "Start VERSION" ("Start NAME VERSION" for a
+plugin), reads no notes, and may sit anywhere in a PR. release-version
+prints which one to start.
+
+Sets the version and commits it as "Bump version to VERSION" ("Bump NAME
+to VERSION" for a plugin), with the release notes as the commit body.
+The notes' first line is the release title. For pyproject.toml, if git
+tracks a uv.lock, runs `uv lock` after the edit (the lockfile records
+the project's own version) and commits the lockfile in the same commit;
+if `uv lock` fails, pyproject.toml is restored and nothing is committed.
 
 Does not tag. This is the release-PR shape: make the bump the last commit
 of a PR branch level with main, merge the PR with a merge commit, then run
 release-version on main, which tags the merge commit and publishes the
 release from these notes. So the bump commit and the merge commit hold the
-same version and the same tree.
+same version and the same tree. One version file per release PR.
 
 Refuses to run on main or master, with uncommitted changes to tracked
-files, when the tag vVERSION already exists, or when pyproject.toml sets
+files, when the release's tag already exists, or when pyproject.toml sets
 [tool.dev-workflow] releases = false (its version is not a release
 version, as for a repo that versions only its tooling there).
 
 Limitations:
-    - Only supports pyproject.toml-based Python projects (PEP 517/518).
-    - Requires a bare string literal: version = "x.y.z" under [project].
-    - Does not support dynamic versioning (setuptools-scm, hatch-vcs, etc.).
-    - Replaces the first matching `version = "..."` line in the file; a
-      pyproject.toml with multiple such lines (unusual) may need manual review.
-    - Tag names are always "vVERSION". No support for alternative prefixes.
+    - pyproject.toml needs a bare string literal, version = "x.y.z", under
+      [project]; dynamic versioning (setuptools-scm, hatch-vcs) is not
+      supported. The first matching line is replaced.
+    - plugin.json needs a top-level "version" string; the first
+      "version" key in the file is replaced.
     - Does not push; the caller is responsible for pushing.
-    - Assumes the current working directory is the project root.
 """
 
-import re
 import shutil
 import subprocess
 import sys
 from pathlib import Path
 
-VERSION_RE = re.compile(r'^version\s*=\s*"([^"]*)"', re.MULTILINE)
-DEV_RE = re.compile(r"\.dev\d+$")
-RELEASES_FALSE_RE = re.compile(r"releases\s*=\s*false$")
+from version_file import PYPROJECT, VersionFile
+
+USAGE = "usage: bump-version [--file PATH] VERSION [FILE]"
 
 
 def main():
-    args = sys.argv[1:]
-    if not args or len(args) > 2:
-        die("usage: bump-version VERSION [FILE]")
+    path, args = parse_args(sys.argv[1:])
+    vf = VersionFile(path)
     version = args[0]
-    if version.startswith("v"):
-        die(f"give the version without the tag's v: {version[1:]}")
-    dev = bool(DEV_RE.search(version))
+    problem = vf.version_problem(version)
+    if problem:
+        die(problem)
+    dev = vf.is_dev(version)
     if dev and len(args) == 2:
         die("a development version takes no release notes")
 
-    pyproject = Path("pyproject.toml")
-    if not pyproject.exists():
-        die("pyproject.toml not found in current directory")
-    content = pyproject.read_text()
-    if releases_disabled(content):
+    if not vf.path.exists():
+        die(f"{vf} not found")
+    content = vf.path.read_text()
+    if vf.releases_disabled(content):
         die(
-            "pyproject.toml sets [tool.dev-workflow] releases = false, so its "
+            f"{vf} sets [tool.dev-workflow] releases = false, so its "
             "version is not a release version; edit it by hand"
         )
-    match = VERSION_RE.search(content)
-    if not match:
-        die('no version = "..." field found in pyproject.toml')
-    old = match.group(1)
+    old = vf.version_in(content)
+    if old is None:
+        die(f"no version found in {vf}")
     if old == version:
         die(f"the version is already {version}")
     notes = None if dev else read_notes(args[1] if len(args) == 2 else None)
 
-    check_branch(version)
-    lock = uv_lock_tracked()
+    check_branch(vf.tag(version))
+    lock = not vf.plugin and uv_lock_tracked()
     if lock and shutil.which("uv") is None:
         die("uv.lock is tracked but uv is not on PATH")
 
-    new_content = VERSION_RE.sub(f'version = "{version}"', content, count=1)
-    pyproject.write_text(new_content)
-    files = ["pyproject.toml"]
+    vf.path.write_text(vf.with_version(content, version))
+    files = [str(vf.path)]
     if lock:
         if subprocess.run(["uv", "lock"], check=False).returncode != 0:
-            pyproject.write_text(content)
-            die("uv lock failed; pyproject.toml restored")
+            vf.path.write_text(content)
+            die(f"uv lock failed; {vf} restored")
         files.append("uv.lock")
 
     if dev:
-        subject = f"Start {version}"
-        body = f"Development after {old}. A .dev version is never released."
+        subject = vf.start_subject(version)
+        body = f"Development after {old}. A development version is never released."
     else:
-        subject, body = f"Bump version to {version}", notes
+        subject, body = vf.bump_subject(version), notes
     try:
         subprocess.run(["git", "add", *files], check=True)
         subprocess.run(["git", "commit", "-m", subject, "-m", body], check=True)
@@ -108,17 +110,19 @@ def main():
         die(f"git command failed: {e}")
 
 
-def releases_disabled(pyproject_text):
-    """True if pyproject.toml sets [tool.dev-workflow] releases = false.
-    A line scan, as the python3 on PATH may predate tomllib."""
-    section = None
-    for line in pyproject_text.splitlines():
-        line = line.split("#", 1)[0].strip()
-        if line.startswith("["):
-            section = line.replace(" ", "")
-        elif section == "[tool.dev-workflow]" and RELEASES_FALSE_RE.match(line):
-            return True
-    return False
+def parse_args(args):
+    """(version file path, [VERSION, FILE?]) from the command line."""
+    path = PYPROJECT
+    if args and args[0].startswith("--file"):
+        if "=" in args[0]:
+            path, args = args[0].split("=", 1)[1], args[1:]
+        elif len(args) >= 2:
+            path, args = args[1], args[2:]
+        else:
+            die(USAGE)
+    if not args or len(args) > 2 or args[0].startswith("-"):
+        die(USAGE)
+    return path, args
 
 
 def read_notes(path):
@@ -135,7 +139,7 @@ def read_notes(path):
     return notes
 
 
-def check_branch(version):
+def check_branch(tag):
     """A PR branch, clean, with no tag for this version yet."""
     branch = git("branch", "--show-current")
     if branch in ("main", "master"):
@@ -148,13 +152,13 @@ def check_branch(version):
             "commit or stash uncommitted changes first; the bump must be a "
             "commit of its own"
         )
-    tag = subprocess.run(
-        ["git", "rev-parse", "-q", "--verify", f"refs/tags/v{version}"],
+    result = subprocess.run(
+        ["git", "rev-parse", "-q", "--verify", f"refs/tags/{tag}"],
         capture_output=True,
         check=False,
     )
-    if tag.returncode == 0:
-        die(f"tag v{version} already exists")
+    if result.returncode == 0:
+        die(f"tag {tag} already exists")
 
 
 def uv_lock_tracked():

@@ -5,13 +5,13 @@ github.com one that git rewrites to the bare repo (url.insteadOf), and
 `gh` is a stand-in that records each call's arguments.
 """
 
-import importlib.machinery
-import importlib.util
-
 import pytest
-from gitutil import BIN, add_script, commit_file, git, run_tool
+from conftest import PLUGIN_DIR
+from gitutil import add_script, commit_file, git, run_tool
 
 NOTES = "demo 0.2.0: a title\n\n- First change\n- Second change"
+PLUGIN_FILE = f"{PLUGIN_DIR}/.claude-plugin/plugin.json"
+BY_DIR = ["--file", PLUGIN_DIR]
 # Each call's arguments, separated by \037, each call ended by \036.
 GH_LOGGING = """#!/bin/sh
 printf '%s\\037' "$@" >> "$GH_LOG"
@@ -127,22 +127,6 @@ def test_refuses_when_releases_disabled(repo, bin_dir):
     assert "releases = false" in result.stderr
 
 
-@pytest.mark.parametrize(
-    ("text", "expected"),
-    [
-        ("[tool.dev-workflow]\nreleases = false\n", True),
-        ("[ tool.dev-workflow ]\nreleases=false  # tooling only\n", True),
-        ('[project]\nname = "x"\n\n[tool.dev-workflow]\nreleases = false\n', True),
-        ("[tool.dev-workflow]\nreleases = true\n", False),
-        ("[tool.other]\nreleases = false\n", False),
-        ("# [tool.dev-workflow]\nreleases = false\n", False),
-        ('[project]\nname = "x"\n', False),
-    ],
-)
-def test_releases_disabled(text, expected):
-    assert load_release_version().releases_disabled(text) is expected
-
-
 def test_refuses_dev_version(repo, bin_dir):
     git(repo, "switch", "-q", "-c", "dev")
     result = run_tool("bump-version", repo, bin_dir, "0.1.1.dev0")
@@ -153,21 +137,6 @@ def test_refuses_dev_version(repo, bin_dir):
     assert result.returncode == 1
     assert "never released" in result.stderr
     assert git(repo, "tag", "--list") == ""
-
-
-@pytest.mark.parametrize(
-    ("version", "expected"),
-    [
-        ("0.2.0", "0.2.1.dev0"),
-        ("1.0", "1.0.1.dev0"),
-        ("3", "3.0.1.dev0"),
-        ("1.2.3rc1", "1.2.3rc2.dev0"),
-        ("2.0.0b9", "2.0.0b10.dev0"),
-        ("1.2.3.post1", None),
-    ],
-)
-def test_next_dev_version(version, expected):
-    assert load_release_version().next_dev_version(version) == expected
 
 
 def test_refuses_off_main(merged, bin_dir):
@@ -246,21 +215,51 @@ def test_github_origin_needs_gh(merged, bin_dir):
     assert "gh is not on PATH" in result.stderr
 
 
+def test_plugin_release_tags_with_plugin_name(plugin_repo, bin_dir, origin):
+    merge_bump(plugin_repo, bin_dir, "0.2.0", BY_DIR)
+    result = release(plugin_repo, bin_dir, *BY_DIR)
+    assert result.returncode == 0, result.stderr
+    head = git(plugin_repo, "rev-parse", "HEAD")
+    assert git(origin, "rev-parse", "demo-v0.2.0^{commit}") == head
+    assert tag_message(plugin_repo, "demo-v0.2.0") == NOTES
+    assert f"bump-version --file {PLUGIN_FILE} 0.2.1-dev.0" in result.stdout
+
+
+def test_plugin_refuses_prerelease(plugin_repo, bin_dir):
+    merge_bump(plugin_repo, bin_dir, "0.2.0-beta.1", BY_DIR)
+    result = release(plugin_repo, bin_dir, *BY_DIR)
+    assert result.returncode == 1
+    assert "never released" in result.stderr
+    assert git(plugin_repo, "tag", "--list") == ""
+
+
+def test_plugin_refuses_bump_with_pyproject_subject(plugin_repo, bin_dir):
+    git(plugin_repo, "switch", "-q", "-c", "feature")
+    path = plugin_repo / PLUGIN_FILE
+    text = path.read_text().replace("0.1.0", "0.2.0")
+    commit_file(plugin_repo, PLUGIN_FILE, text, "Bump version to 0.2.0")
+    git(plugin_repo, "switch", "-q", "main")
+    merge_and_push(plugin_repo, "feature")
+    result = release(plugin_repo, bin_dir, f"--file={PLUGIN_FILE}")
+    assert result.returncode == 1
+    assert "not 'Bump demo to 0.2.0'" in result.stderr
+
+
 # Helpers
 
 
-def merge_bump(repo, bin_dir, version):
+def merge_bump(repo, bin_dir, version, file_args=()):
     """Bump on a branch from main and merge it back with a merge commit."""
     branch = "bump-" + version
     git(repo, "switch", "-q", "-c", branch)
-    bump(repo, bin_dir, version)
+    bump(repo, bin_dir, version, file_args)
     git(repo, "switch", "-q", "main")
     merge_and_push(repo, branch)
 
 
-def bump(repo, bin_dir, version):
+def bump(repo, bin_dir, version, file_args=()):
     notes = NOTES.replace("0.2.0", version)
-    result = run_tool("bump-version", repo, bin_dir, version, stdin=notes)
+    result = run_tool("bump-version", repo, bin_dir, *file_args, version, stdin=notes)
     assert result.returncode == 0, result.stderr
 
 
@@ -279,16 +278,6 @@ def use_github(repo):
     url = "https://github.com/test/demo.git"
     git(repo, "config", f"url.{bare}.insteadOf", url)
     git(repo, "remote", "set-url", "origin", url)
-
-
-def load_release_version():
-    """Import bin/release-version, which has no .py extension."""
-    path = str(BIN / "release-version")
-    loader = importlib.machinery.SourceFileLoader("release_version", path)
-    spec = importlib.util.spec_from_loader("release_version", loader)
-    module = importlib.util.module_from_spec(spec)
-    loader.exec_module(module)
-    return module
 
 
 def tag_message(repo, tag):
