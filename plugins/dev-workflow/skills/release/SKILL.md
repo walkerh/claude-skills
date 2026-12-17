@@ -19,6 +19,9 @@ unless they also share one tree. Afterwards the first commit on the work
 branch moves to a development version (`X.Y.Z.devN`, never released), so
 no later commit carries the released version either.
 
+A project whose `pyproject.toml` sets `[tool.dev-workflow] releases =
+false` does not release from it, and `release-version` refuses to run.
+
 ## Steps
 
 1. Make sure the user is on `main`, up to date (`git switch main`,

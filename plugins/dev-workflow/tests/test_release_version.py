@@ -117,6 +117,32 @@ def test_refuses_version_not_set_by_bump_version(repo, bin_dir):
     assert "not 'Bump version to 0.2.0'" in result.stderr
 
 
+def test_refuses_when_releases_disabled(repo, bin_dir):
+    text = (repo / "pyproject.toml").read_text()
+    text += "\n[tool.dev-workflow]\nreleases = false\n"
+    commit_file(repo, "pyproject.toml", text, "Not released")
+    git(repo, "push", "-q", "origin", "main")
+    result = release(repo, bin_dir)
+    assert result.returncode == 1
+    assert "releases = false" in result.stderr
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("[tool.dev-workflow]\nreleases = false\n", True),
+        ("[ tool.dev-workflow ]\nreleases=false  # tooling only\n", True),
+        ('[project]\nname = "x"\n\n[tool.dev-workflow]\nreleases = false\n', True),
+        ("[tool.dev-workflow]\nreleases = true\n", False),
+        ("[tool.other]\nreleases = false\n", False),
+        ("# [tool.dev-workflow]\nreleases = false\n", False),
+        ('[project]\nname = "x"\n', False),
+    ],
+)
+def test_releases_disabled(text, expected):
+    assert load_release_version().releases_disabled(text) is expected
+
+
 def test_refuses_dev_version(repo, bin_dir):
     git(repo, "switch", "-q", "-c", "dev")
     result = run_tool("bump-version", repo, bin_dir, "0.1.1.dev0")

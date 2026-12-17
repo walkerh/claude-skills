@@ -28,7 +28,9 @@ release from these notes. So the bump commit and the merge commit hold the
 same version and the same tree.
 
 Refuses to run on main or master, with uncommitted changes to tracked
-files, or when the tag vVERSION already exists.
+files, when the tag vVERSION already exists, or when pyproject.toml sets
+[tool.dev-workflow] releases = false (its version is not a release
+version, as for a repo that versions only its tooling there).
 
 Limitations:
     - Only supports pyproject.toml-based Python projects (PEP 517/518).
@@ -49,6 +51,7 @@ from pathlib import Path
 
 VERSION_RE = re.compile(r'^version\s*=\s*"([^"]*)"', re.MULTILINE)
 DEV_RE = re.compile(r"\.dev\d+$")
+RELEASES_FALSE_RE = re.compile(r"releases\s*=\s*false$")
 
 
 def main():
@@ -61,18 +64,23 @@ def main():
     dev = bool(DEV_RE.search(version))
     if dev and len(args) == 2:
         die("a development version takes no release notes")
-    notes = None if dev else read_notes(args[1] if len(args) == 2 else None)
 
     pyproject = Path("pyproject.toml")
     if not pyproject.exists():
         die("pyproject.toml not found in current directory")
     content = pyproject.read_text()
+    if releases_disabled(content):
+        die(
+            "pyproject.toml sets [tool.dev-workflow] releases = false, so its "
+            "version is not a release version; edit it by hand"
+        )
     match = VERSION_RE.search(content)
     if not match:
         die('no version = "..." field found in pyproject.toml')
     old = match.group(1)
     if old == version:
         die(f"the version is already {version}")
+    notes = None if dev else read_notes(args[1] if len(args) == 2 else None)
 
     check_branch(version)
     lock = uv_lock_tracked()
@@ -98,6 +106,19 @@ def main():
         subprocess.run(["git", "commit", "-m", subject, "-m", body], check=True)
     except subprocess.CalledProcessError as e:
         die(f"git command failed: {e}")
+
+
+def releases_disabled(pyproject_text):
+    """True if pyproject.toml sets [tool.dev-workflow] releases = false.
+    A line scan, as the python3 on PATH may predate tomllib."""
+    section = None
+    for line in pyproject_text.splitlines():
+        line = line.split("#", 1)[0].strip()
+        if line.startswith("["):
+            section = line.replace(" ", "")
+        elif section == "[tool.dev-workflow]" and RELEASES_FALSE_RE.match(line):
+            return True
+    return False
 
 
 def read_notes(path):

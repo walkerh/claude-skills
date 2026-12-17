@@ -25,7 +25,8 @@ Run on main after the PR whose last commit is "Bump version to VERSION"
        X.Y.Z.devN), so commits after the release do not carry its version.
 
 A development version (.devN) is never released: release-version refuses
-one. --dry-run runs the checks and prints what would be done. A step
+one. It also refuses when pyproject.toml sets [tool.dev-workflow]
+releases = false. --dry-run runs the checks and prints what would be done. A step
 already done (the tag at HEAD, the tag on origin, the GitHub Release) is
 skipped, so a run that failed partway can be repeated.
 """
@@ -39,6 +40,7 @@ from pathlib import Path
 VERSION_RE = re.compile(r'^version\s*=\s*"([^"]*)"', re.MULTILINE)
 PRERELEASE_RE = re.compile(r"(a|b|rc)\d*$", re.IGNORECASE)
 DEV_RE = re.compile(r"\.dev\d+$")
+RELEASES_FALSE_RE = re.compile(r"releases\s*=\s*false$")
 # A release, optionally with a pre-release segment: 1.2.3, 1.2.3rc1.
 RELEASE_RE = re.compile(r"(\d+(?:\.\d+)*)(?:(a|b|rc)(\d+))?")
 MAIN = "main"
@@ -51,7 +53,13 @@ def main():
     dry_run = bool(args)
 
     check_main()
-    version = read_version(Path("pyproject.toml").read_text())
+    pyproject_text = Path("pyproject.toml").read_text()
+    if releases_disabled(pyproject_text):
+        die(
+            "pyproject.toml sets [tool.dev-workflow] releases = false, so its "
+            "version is not released"
+        )
+    version = read_version(pyproject_text)
     if DEV_RE.search(version):
         die(
             f"{version} is a development version, which is never released; "
@@ -112,6 +120,19 @@ def check_main():
     run("git", "fetch", "--quiet", "origin", MAIN)
     if git("rev-parse", "HEAD") != git("rev-parse", "origin/" + MAIN):
         die(f"{MAIN} is not level with origin/{MAIN}; pull or push first")
+
+
+def releases_disabled(pyproject_text):
+    """True if pyproject.toml sets [tool.dev-workflow] releases = false.
+    A line scan, as the python3 on PATH may predate tomllib."""
+    section = None
+    for line in pyproject_text.splitlines():
+        line = line.split("#", 1)[0].strip()
+        if line.startswith("["):
+            section = line.replace(" ", "")
+        elif section == "[tool.dev-workflow]" and RELEASES_FALSE_RE.match(line):
+            return True
+    return False
 
 
 def read_version(pyproject_text):

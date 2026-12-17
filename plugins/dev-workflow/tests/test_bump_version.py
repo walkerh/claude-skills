@@ -109,6 +109,16 @@ def test_refuses_existing_tag(branch, bin_dir):
     assert "already exists" in result.stderr
 
 
+@pytest.mark.parametrize("version", ["0.2.0", "0.1.1.dev0"])
+def test_refuses_when_releases_disabled(branch, bin_dir, version):
+    text = PYPROJECT + "\n[tool.dev-workflow]\nreleases = false\n"
+    commit_file(branch, "pyproject.toml", text, "Not released")
+    result = bump(branch, bin_dir, version)
+    assert result.returncode == 1
+    assert "releases = false" in result.stderr
+    assert (branch / "pyproject.toml").read_text() == text
+
+
 @pytest.mark.parametrize(
     ("version", "notes", "message"),
     [
