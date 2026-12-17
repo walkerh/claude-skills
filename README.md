@@ -72,8 +72,8 @@ plugin is enabled.
 
 `scripts/` holds scripts you run yourself, deliberately kept off Claude's
 `PATH`. `merge-pr` merges the current branch's PR with the subject and body
-from `local/merge.txt`, checks the release shape above, and cleans up the
-branch. It is a `uv run` script; symlink it from a directory on your `PATH`.
+from `local/merge.txt`, checks that GitHub's PR head is the local `HEAD`
+and that a release PR has the shape above, and cleans up the branch. It is a `uv run` script; symlink it from a directory on your `PATH`.
 
 ### `project-notes`
 

@@ -7,12 +7,14 @@
 Merge the current PR using GitHub CLI, optionally delete the remote branch,
 switch to main, pull the latest changes, and optionally delete the local branch.
 
+Every PR is merged only if GitHub's PR head is the local HEAD, so a failed
+or forgotten push cannot merge an older head.
+
 In a project that releases from pyproject.toml, a PR that changes the
 version there is a release PR (made with the dev-workflow plugin's
 bump-version). A version must name one tree, so such a PR is merged only if
-its last commit is "Bump version to VERSION", origin/main is an ancestor of
-it (the merge commit then changes no files), and GitHub's PR head is the
-local HEAD. After the merge, the release skill (release-version) tags the
+its last commit is "Bump version to VERSION" and origin/main is an ancestor
+of it (the merge commit then changes no files). After the merge, the release skill (release-version) tags the
 merge commit on main and publishes the release.
 
 For the same reason, a PR that leaves the version alone is refused while
@@ -74,6 +76,7 @@ def main(skip_check: bool, preserve_branch: bool, merge_file: Path | None) -> No
 
         subject, body = read_merge_txt(merge_file)
         verify_merge_subject(subject, pr_number, branch_name, skip_check)
+        verify_pushed()
         version = verify_release_shape()
         merge_pr(subject, body, branch_name, preserve_branch)
 
@@ -138,6 +141,22 @@ def verify_merge_subject(
         print("  Subject matches PR")
 
 
+def verify_pushed() -> None:
+    """Refuse unless GitHub's PR head is the local HEAD. Otherwise the merge
+    would take an older head and leave newer local commits behind."""
+    print("→ Checking that the PR head is the local HEAD...")
+    head = git("rev-parse", "HEAD").strip()
+    pr_head = gh("pr", "view", "--json", "headRefOid", "--jq", ".headRefOid").strip()
+    if pr_head != head:
+        print(
+            f"✗ Error: GitHub's PR head {pr_head[:12]} is not the local HEAD "
+            f"{head[:12]}; push or pull the branch",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+    print("  PR head matches")
+
+
 def verify_release_shape() -> str | None:
     """If the PR changes the project version, check that it can be merged
     without the version naming two trees. Returns the new version, or None
@@ -186,19 +205,12 @@ def verify_release_shape() -> str | None:
             "origin/main has moved since the branch; rebase onto it and redo the "
             "bump, so the merge commit changes no files"
         )
-    head = git("rev-parse", "HEAD").strip()
-    pr_head = gh("pr", "view", "--json", "headRefOid", "--jq", ".headRefOid").strip()
-    if pr_head != head:
-        problems.append(
-            f"GitHub's PR head {pr_head[:12]} is not the local HEAD {head[:12]}; "
-            "push or pull the branch"
-        )
     if problems:
         print(f"✗ Error: version {new} would name more than one tree:", file=sys.stderr)
         for problem in problems:
             print(f"  - {problem}", file=sys.stderr)
         sys.exit(1)
-    print("  Bump is the head, level with origin/main, and pushed")
+    print("  Bump is the head and level with origin/main")
     return new
 
 
