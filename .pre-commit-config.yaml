@@ -1,0 +1,17 @@
+# Setup, after uv sync:
+#   .venv/bin/pre-commit install
+
+# The pre-commit stage name below dates from 3.2.
+minimum_pre_commit_version: '3.2.0'
+
+default_stages: [pre-commit]
+
+# Hooks run tools from .venv, so uv.lock is the only version pin.
+repos:
+  - repo: local
+    hooks:
+      - id: plugin-semver
+        name: plugin versions are SemVer
+        entry: .venv/bin/python scripts/check_plugin_semver.py
+        language: system
+        files: ^plugins/[^/]+/\.claude-plugin/plugin\.json$

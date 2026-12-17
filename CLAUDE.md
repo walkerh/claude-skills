@@ -16,7 +16,9 @@ The repo has three independently versioned components:
   Pre-release identifiers are dot-separated, with the number as its own
   identifier (`-beta.1`, `-dev.0`, not `-beta1`), so `beta.10` sorts
   after `beta.2`. Python's `.devN` and `b1` forms belong only in
-  `pyproject.toml`.
+  `pyproject.toml`. A pre-commit hook (`scripts/check_plugin_semver.py`)
+  enforces both rules; set it up with `.venv/bin/pre-commit install`
+  after `uv sync`.
 - A release version (no pre-release suffix, e.g. `0.2.0`) appears in
   exactly one commit: the one that sets it.
 - The first commit after a release must bump the plugin's version to the
