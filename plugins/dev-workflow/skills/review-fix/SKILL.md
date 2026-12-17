@@ -287,8 +287,8 @@ cleanup:
 - If the trigger was the count alone and nothing is obsolete or old, say
   so and skip to renumbering.
 - Then, if the remaining tags have gaps in their numbering, offer to
-  renumber them to `t00`, `t01`, ... in date order. Work upward from the lowest number, so each new name is
-  already free. Recreate each one as an annotated tag on the same commit
+  renumber them to `t00`, `t01`, ... in date order. Work upward from
+  the lowest number, so each new name is already free. Recreate each one as an annotated tag on the same commit
   with the same message, setting `GIT_COMMITTER_DATE` to the original
   tag date so its age is kept, then delete the old name. Lightweight
   tags are renamed as lightweight tags.
