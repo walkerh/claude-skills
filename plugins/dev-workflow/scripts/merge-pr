@@ -116,7 +116,8 @@ def verify_merge_subject(
 
     if subject != expected_subject:
         print(
-            "⚠ Warning: merge.txt subject line does not match current PR", file=sys.stderr
+            "⚠ Warning: merge.txt subject line does not match current PR",
+            file=sys.stderr,
         )
         print(f"  Expected: {expected_subject}", file=sys.stderr)
         print(f"  Found:    {subject}", file=sys.stderr)

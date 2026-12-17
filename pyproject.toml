@@ -1,6 +1,6 @@
 [project]
 name = "claude-skills"
-version = "0.1.4"
+version = "0.1.5"
 description = "Claude Code skills for git release workflow and project note-keeping"
 requires-python = ">=3.11"
 
@@ -28,6 +28,7 @@ line-length = 88
 extend-include = [
     "plugins/dev-workflow/bin/bump-version",
     "plugins/dev-workflow/bin/release-version",
+    "plugins/dev-workflow/scripts/merge-pr",
 ]
 
 # These scripts run under whatever python3 is on PATH, not the project
