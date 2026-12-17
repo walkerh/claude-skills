@@ -1,7 +1,7 @@
 {
   "name": "dev-workflow",
   "description": "Git and release workflow skills: release PRs (a version bump with AI-composed release notes, then a tag on main and a GitHub Release after the merge), pull request creation with a prepared merge commit message, landing a PR (prune branch review rules, push, merge), review-and-fix rounds with accumulating scope rules, and Claude worktree validation.",
-  "version": "0.3.0-beta.1",
+  "version": "0.3.0",
   "author": {
     "name": "Walker Hale IV"
   },
