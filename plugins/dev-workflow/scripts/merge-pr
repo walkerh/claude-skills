@@ -1,0 +1,263 @@
+#!/usr/bin/env -S uv run --quiet --script
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["click", "plumbum"]
+# ///
+"""
+Merge the current PR using GitHub CLI, optionally delete the remote branch,
+switch to main, pull the latest changes, and optionally delete the local branch.
+
+A PR that changes the version in pyproject.toml is a release PR (made with
+the dev-workflow plugin's bump-version). A version must name one tree, so
+such a PR is merged only if its last commit is "Bump version to VERSION",
+origin/main is an ancestor of it (the merge commit then changes no files),
+and GitHub's PR head is the local HEAD. After the merge, the release skill
+(release-version) tags the merge commit on main and publishes the release.
+
+For the same reason, a PR that leaves the version alone is refused while
+main's version is a release that origin has tagged (vVERSION): commits
+after a release must move to a development version (X.Y.Z.devN, never
+released) first. A PR that starts one is not a release PR.
+"""
+
+import re
+import sys
+import tomllib
+from pathlib import Path
+
+import click
+from plumbum import ProcessExecutionError
+from plumbum.cmd import gh, git
+
+
+@click.command(context_settings={"help_option_names": ["-h", "--help"]})
+@click.option(
+    "--skip-check",
+    is_flag=True,
+    help="Skip verification that merge.txt matches current PR",
+)
+@click.option(
+    "-p",
+    "--preserve-branch",
+    is_flag=True,
+    help="Do not delete the remote or local branch after merging",
+)
+@click.option(
+    "-f",
+    "--file",
+    "merge_file",
+    type=click.Path(exists=True, dir_okay=False, path_type=Path),
+    help="Path to merge message file (overrides local/merge.txt lookup)",
+)
+def main(skip_check: bool, preserve_branch: bool, merge_file: Path | None) -> None:
+    """Merge current PR and clean up branches."""
+    try:
+        # Ensure we're in a git repo and get the current branch name
+        print("→ Checking current branch...")
+        branch_name = git("branch", "--show-current").strip()
+        if branch_name in ("main", "master"):
+            print("✗ Error: Cannot run this on main/master branch", file=sys.stderr)
+            sys.exit(1)
+        print(f"  Branch: {branch_name}")
+
+        # Ensure gh is authenticated, PR exists, and get PR number
+        print("→ Getting PR information...")
+        pr_number = gh("pr", "view", "--json", "number", "--jq", ".number").strip()
+        print(f"  PR #{pr_number}")
+
+        subject, body = read_merge_txt(merge_file)
+        verify_merge_subject(subject, pr_number, branch_name, skip_check)
+        version = verify_release_shape()
+        merge_pr(subject, body, branch_name, preserve_branch)
+
+        print("✓ Successfully merged PR and cleaned up branches")
+        if version:
+            print(
+                f"→ Next: run the release skill (release-version) on main to tag "
+                f"v{version} and publish it"
+            )
+
+    except ProcessExecutionError as e:
+        print(f"✗ Error: {e}", file=sys.stderr)
+        sys.exit(1)
+
+
+def read_merge_txt(merge_file: Path | None) -> tuple[str, str]:
+    """Read merge.txt and return (subject, body)."""
+    print("→ Reading merge.txt...")
+    if merge_file is None:
+        merge_file = Path("local/merge.txt")
+        if not merge_file.exists():
+            merge_file = Path("merge.txt")
+        if not merge_file.exists():
+            print("✗ Error: merge.txt not found in local/ or ./", file=sys.stderr)
+            sys.exit(1)
+
+    content = merge_file.read_text()
+    lines = content.splitlines(keepends=True)
+
+    if not lines:
+        print("✗ Error: merge.txt is empty", file=sys.stderr)
+        sys.exit(1)
+
+    subject = lines[0].rstrip("\n")
+    body = "".join(lines[1:]) if len(lines) > 1 else ""
+
+    print(f"  Subject: {subject}")
+    return subject, body
+
+
+def verify_merge_subject(
+    subject: str, pr_number: str, branch_name: str, skip_check: bool
+) -> None:
+    """Verify the merge.txt subject matches the expected format."""
+    print("→ Verifying merge subject...")
+    expected_subject = f"PR #{pr_number} {branch_name}"
+
+    if subject != expected_subject:
+        print(
+            "⚠ Warning: merge.txt subject line does not match current PR",
+            file=sys.stderr,
+        )
+        print(f"  Expected: {expected_subject}", file=sys.stderr)
+        print(f"  Found:    {subject}", file=sys.stderr)
+
+        if not skip_check:
+            print("✗ Use --skip-check to override this check", file=sys.stderr)
+            sys.exit(1)
+
+        print("  Proceeding anyway (--skip-check)", file=sys.stderr)
+    else:
+        print("  Subject matches PR")
+
+
+def verify_release_shape() -> str | None:
+    """If the PR changes the project version, check that it can be merged
+    without the version naming two trees. Returns the new version, or None
+    for a PR that leaves the version alone."""
+    print("→ Checking for a version bump...")
+    git("fetch", "--quiet", "origin", "main")
+    old = project_version("origin/main")
+    new = project_version("HEAD")
+    if new is None:
+        print("  No project version")
+        return None
+    if new == old:
+        verify_not_released(old)
+        print("  Not a release PR")
+        return None
+    if is_dev(new):
+        print(f"  Starts development version {new}; not a release PR")
+        return None
+    print(f"  Release PR: {old} → {new}")
+
+    problems = []
+    head_subject = git("log", "-1", "--format=%s").strip()
+    if head_subject != f"Bump version to {new}":
+        problems.append(
+            f"the last commit is {head_subject!r}, not the bump; make the bump "
+            "the last commit (bump-version)"
+        )
+    rc, _, _ = git["merge-base", "--is-ancestor", "origin/main", "HEAD"].run(
+        retcode=None
+    )
+    if rc != 0:
+        problems.append(
+            "origin/main has moved since the branch; rebase onto it and redo the "
+            "bump, so the merge commit changes no files"
+        )
+    head = git("rev-parse", "HEAD").strip()
+    pr_head = gh("pr", "view", "--json", "headRefOid", "--jq", ".headRefOid").strip()
+    if pr_head != head:
+        problems.append(
+            f"GitHub's PR head {pr_head[:12]} is not the local HEAD {head[:12]}; "
+            "push or pull the branch"
+        )
+    if problems:
+        print(f"✗ Error: version {new} would name more than one tree:", file=sys.stderr)
+        for problem in problems:
+            print(f"  - {problem}", file=sys.stderr)
+        sys.exit(1)
+    print("  Bump is the head, level with origin/main, and pushed")
+    return new
+
+
+def verify_not_released(version: str) -> None:
+    """Refuse to add commits under a version origin has released."""
+    if is_dev(version):
+        return
+    tag = git("ls-remote", "--tags", "origin", f"refs/tags/v{version}").strip()
+    if not tag:
+        return
+    nxt = next_dev_version(version) or "X.Y.Z.devN"
+    print(
+        f"✗ Error: main's version {version} is the released v{version}, and this "
+        "PR adds commits under it, so it would name more than one tree.",
+        file=sys.stderr,
+    )
+    print(
+        f"  Start a development version first: bump-version {nxt}",
+        file=sys.stderr,
+    )
+    sys.exit(1)
+
+
+def is_dev(version: str) -> bool:
+    return re.search(r"\.dev\d+$", version) is not None
+
+
+def next_dev_version(version: str) -> str | None:
+    """As release-version computes it: 1.2.3 -> 1.2.4.dev0,
+    1.2.3rc1 -> 1.2.3rc2.dev0; None for other shapes."""
+    match = re.fullmatch(r"(\d+(?:\.\d+)*)(?:(a|b|rc)(\d+))?", version)
+    if not match:
+        return None
+    release, pre, pre_n = match.groups()
+    if pre:
+        return f"{release}{pre}{int(pre_n) + 1}.dev0"
+    parts = release.split(".")
+    parts += ["0"] * (3 - len(parts))
+    parts[-1] = str(int(parts[-1]) + 1)
+    return ".".join(parts) + ".dev0"
+
+
+def project_version(ref: str) -> str | None:
+    """[project].version in pyproject.toml at ref, or None."""
+    rc, out, _ = git["show", f"{ref}:pyproject.toml"].run(retcode=None)
+    if rc != 0:
+        return None
+    try:
+        return tomllib.loads(out).get("project", {}).get("version")
+    except tomllib.TOMLDecodeError:
+        return None
+
+
+def merge_pr(subject: str, body: str, branch_name: str, preserve_branch: bool) -> None:
+    """Merge the PR and clean up branches."""
+    print("→ Merging PR...")
+    gh("pr", "merge", "--merge", "--subject", subject, "--body", body)
+    print("  PR merged")
+
+    if not preserve_branch:
+        print("→ Deleting remote branch...")
+        git("push", "origin", "--delete", branch_name, retcode=None)
+        print(f"  Deleted origin/{branch_name}")
+
+    print("→ Switching to main branch...")
+    git("switch", "main")
+    print("  Switched to main")
+
+    print("→ Pulling latest changes...")
+    git("pull", "--ff-only")
+    print("  Updated main branch")
+
+    if not preserve_branch:
+        print("→ Deleting local branch...")
+        git("branch", "-d", branch_name)
+        print(f"  Deleted {branch_name}")
+    else:
+        print(f"  Branch {branch_name} preserved")
+
+
+if __name__ == "__main__":
+    main()

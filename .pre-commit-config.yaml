@@ -57,14 +57,19 @@ repos:
         name: ruff check
         entry: .venv/bin/ruff check --fix --force-exclude
         language: system
-        types_or: [python, pyi]
+        # Matched by path, not type: identify does not see a
+        # `uv run` shebang as Python. Keep the scripts in step with
+        # extend-include in pyproject.toml.
+        files: >-
+          \.pyi?$|^plugins/dev-workflow/(bin/bump-version|bin/release-version|scripts/merge-pr)$
         require_serial: true
       - id: ruff-format
         name: ruff format
         entry: .venv/bin/ruff format --force-exclude
         language: system
         # From 0.17, ruff formats the Python code blocks in Markdown.
-        types_or: [python, pyi, markdown]
+        files: >-
+          \.(pyi?|md)$|^plugins/dev-workflow/(bin/bump-version|bin/release-version|scripts/merge-pr)$
         require_serial: true
       - id: rumdl-check
         name: rumdl check

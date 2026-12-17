@@ -44,8 +44,8 @@ unedited unless you share them:
   are Python-project specific.
 - **Releases go through a PR, and the tag goes on main.** `bump-version`
   commits the bump as the last commit of a branch level with main; the PR
-  merges with a merge commit (a `merge-pr` script outside this repo refuses
-  any other shape); then `release` tags the merge commit. A version names
+  merges with a merge commit (`scripts/merge-pr` refuses any other shape);
+  then `release` tags the merge commit. A version names
   exactly one tree: the bump commit and the merge commit share both, and
   `release` refuses otherwise. Tags are `vVERSION`; the release notes live in
   the bump commit's body and become the tag message and the GitHub Release.
@@ -63,6 +63,11 @@ unedited unless you share them:
 `bin/` holds the scripts the skills shell out to (`bump-version`,
 `release-version`, `validate_worktree.sh`) and is added to `PATH` when the
 plugin is enabled.
+
+`scripts/` holds scripts you run yourself, deliberately kept off Claude's
+`PATH`. `merge-pr` merges the current branch's PR with the subject and body
+from `local/merge.txt`, checks the release shape above, and cleans up the
+branch. It is a `uv run` script; symlink it from a directory on your `PATH`.
 
 ### `project-notes`
 
