@@ -1,0 +1,12 @@
+[general]
+# Enforce form, not completeness. A local scratch commit ("wip", "fix",
+# title only) is legitimate; the merge is where messages get judged.
+# B5 body-min-length, B6 body-is-missing, T5 title-must-not-contain-word
+# (WIP), T8 title-min-length.
+ignore=B5,B6,T5,T8
+
+[title-max-length]
+line-length=50
+
+[body-max-line-length]
+line-length=72
