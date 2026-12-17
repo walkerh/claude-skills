@@ -1,5 +1,7 @@
 # CLAUDE.md
 
+Before reviewing or critiquing content in this repo, read `REVIEW.md`.
+
 ## Versions
 
 The repo has three independently versioned components:
