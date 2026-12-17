@@ -25,9 +25,11 @@ no later commit carries the released version either.
    `git pull --ff-only`), with a clean working tree.
 
 2. Run the checks and show the plan:
+
    ```bash
    release-version --dry-run
    ```
+
    It finds the commit that set the version (subject `Bump version to
    VERSION`), checks that every commit from it to HEAD has HEAD's tree,
    checks a tracked `uv.lock` with `uv lock --check`, and lists the steps
@@ -45,9 +47,11 @@ no later commit carries the released version either.
    and publishing are outward-facing, so get an explicit go-ahead.
 
 4. Run it:
+
    ```bash
    release-version
    ```
+
    If it fails partway (say, the GitHub Release could not be created after
    the tag was pushed), fix the cause and run it again: finished steps are
    skipped.

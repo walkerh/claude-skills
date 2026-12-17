@@ -1,0 +1,3 @@
+[global]
+# MD013: tables and URLs cannot wrap, and prose wraps by hand at about 72.
+disable = ["MD013"]

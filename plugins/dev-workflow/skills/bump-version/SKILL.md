@@ -76,11 +76,13 @@ for one directly, run `bump-version X.Y.Z.devN` and skip the steps below.
    - Keep the tone factual and concise — no marketing language.
 
 5. Pipe the notes to the script via stdin using a Bash heredoc:
+
    ```bash
    bump-version VERSION <<'EOF'
    <composed notes>
    EOF
    ```
+
    Stop immediately if the script exits non-zero and surface the error to
    the user.
 

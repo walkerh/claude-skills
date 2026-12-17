@@ -32,8 +32,11 @@ merge title format. See the plugin README if any of those are unfamiliar.
 
 1. Gather information:
    - Run `git status` to check working tree
+
    - Run `git diff main...HEAD` to see changes from main
+
    - Run `git log main..HEAD --oneline` to see commits on this branch
+
    - Check if branch tracks a remote with `git branch -vv`
 
    - Check whether the branch changes the project version: compare
@@ -58,7 +61,8 @@ merge title format. See the plugin README if any of those are unfamiliar.
      that after the merge the `release` skill tags main and publishes it.
 
 4. Save merge commit message to `local/merge.txt` in the format:
-   ```
+
+   ```text
    PR #{pr_id} {branch_name}
 
    {optional one-line intro if needed}
@@ -68,6 +72,7 @@ merge title format. See the plugin README if any of those are unfamiliar.
 
    Closes #{issue} (if applicable)
    ```
+
    Where `branch_name` is the bare branch name (e.g., "fix-some-bug").
    Use bullet points for the body, not prose paragraphs.
 

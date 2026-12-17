@@ -33,7 +33,7 @@ directory or try to enumerate other micro-projects.
 
 Seed small. Five files, then grow.
 
-```
+```text
 <project>/
 ├── CLAUDE.md      ← thin: what this is, file map, project-specific rules
 ├── README.md      ← what/why/status, for a human arriving cold
