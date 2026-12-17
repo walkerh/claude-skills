@@ -23,8 +23,9 @@ form works when no other skill claims the name.
 |---|---|
 | `bump-version` | Composes release notes from recent commits, then commits the version bump in `pyproject.toml` (and `uv.lock`) with the notes as its body, as the last commit of a release PR. Does not tag. |
 | `release-pr` | Generates the PR title, body, and merge commit message for the current branch, pushes, and opens the PR. For a release PR, first checks that the bump is the last commit and the branch is level with main. |
+| `land-pr` | User-invoked only. Prunes the branch's rules from `REVIEW.md` as its last commit (keeping a release PR's bump last), pushes, waits for CI, runs `merge-pr`, then offers to delete the branch's protection tags and fast-forward `claude`. |
 | `release` | After the release PR merges: checks that the version names a single tree and the lockfile is current, tags the merge commit on main with the notes, pushes the tag, and creates the GitHub Release. |
-| `review-fix` | Loops review rounds on the current branch, each by a fresh reviewer; fixes chosen findings as autosquashed fixups and turns rejected findings into scope rules in `REVIEW.md`, pruning rules for merged branches. |
+| `review-fix` | Loops review rounds on the current branch, each by a fresh reviewer; fixes chosen findings as autosquashed fixups and turns rejected findings into scope rules in `REVIEW.md`, pruning rules left by branches merged without `land-pr`. |
 | `validate-worktree` | Checks that the current environment meets Claude worktree requirements. |
 
 **These encode a specific set of conventions.** They will not fit your workflow
@@ -74,6 +75,7 @@ plugin is enabled.
 `PATH`. `merge-pr` merges the current branch's PR with the subject and body
 from `local/merge.txt`, checks that GitHub's PR head is the local `HEAD`
 and that a release PR has the shape above, and cleans up the branch. It is a `uv run` script; symlink it from a directory on your `PATH`.
+The `land-pr` skill runs it too, but only when you invoke that skill.
 
 ### `project-notes`
 

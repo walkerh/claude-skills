@@ -65,7 +65,7 @@ and stop settled findings from coming back.
 
 ## Branch: BRANCH
 
-Rules for this branch's subject only. Prune once the branch is merged.
+Rules for this branch's subject only. Prune before the branch merges.
 
 ### Scope
 
@@ -76,8 +76,9 @@ The top-level **Scope** and **Settled** sections are durable: they hold
 for the repo's content after any one branch merges. A `## Branch: BRANCH`
 section, named for the branch, holds rules that matter only while that
 branch is under review, such as the bar for a first draft or an area the
-change deliberately leaves for later. Step 7 offers to prune it once the
-branch is merged. When in doubt, put a rule under the branch: pruning
+change deliberately leaves for later. The `land-pr` skill prunes it as
+the branch's last commit before the merge; step 7 catches branches
+merged without it. When in doubt, put a rule under the branch: pruning
 offers to promote it, while a stray durable rule is never reconsidered.
 
 Write rules for the general case. "Intelligent-Tiering archive tiers are
@@ -256,9 +257,15 @@ When the user is done, list:
 - branch commits whose message no longer describes what the fixups made
   of them. Offer to update those messages.
 
+If the branch has branch rules, mention that `land-pr` prunes them
+and merges, once the PR has had its last review.
+
 ### 7. Cleanup
 
 #### Branch rules
+
+`land-pr` prunes a branch's own section before it merges. This step
+catches sections left by branches merged without it.
 
 For each `## Branch: NAME` section in `REVIEW.md` other than the current
 branch's, check whether NAME is obsolete by the same test as tags below.
