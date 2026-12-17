@@ -24,7 +24,7 @@ form works when no other skill claims the name.
 | `bump-version` | Composes release notes from recent commits, then commits the version bump in `pyproject.toml` (and `uv.lock`) with the notes as its body, as the last commit of a release PR. Does not tag. |
 | `release-pr` | Generates the PR title, body, and merge commit message for the current branch, pushes, and opens the PR. For a release PR, first checks that the bump is the last commit and the branch is level with main. |
 | `release` | After the release PR merges: checks that the version names a single tree and the lockfile is current, tags the merge commit on main with the notes, pushes the tag, and creates the GitHub Release. |
-| `review-fix` | Loops review rounds on the current branch, each by a fresh reviewer; fixes chosen findings as autosquashed fixups and turns rejected findings into scope rules in `.claude/CLAUDE.md`. |
+| `review-fix` | Loops review rounds on the current branch, each by a fresh reviewer; fixes chosen findings as autosquashed fixups and turns rejected findings into scope rules in `REVIEW.md`, pruning rules for merged branches. |
 | `validate-worktree` | Checks that the current environment meets Claude worktree requirements. |
 
 **These encode a specific set of conventions.** They will not fit your workflow

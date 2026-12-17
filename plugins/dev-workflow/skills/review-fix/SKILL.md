@@ -1,6 +1,6 @@
 ---
 name: review-fix
-description: Run review-and-fix rounds on the current branch. Each round gets a fresh reviewer, the user picks findings to fix, the fixes go in as fixup commits and are autosquashed, and the scope rules in .claude/CLAUDE.md grow with each finding the user rejects. Use when the user says "review and fix", "review-fix", or wants to loop on reviewing a branch until it is ready to merge.
+description: Run review-and-fix rounds on the current branch. Each round gets a fresh reviewer, the user picks findings to fix, the fixes go in as fixup commits and are autosquashed, and the scope rules in REVIEW.md grow with each finding the user rejects. Use when the user says "review and fix", "review-fix", or wants to loop on reviewing a branch until it is ready to merge.
 ---
 
 # Review-Fix
@@ -18,8 +18,10 @@ settles. Most of the useful work comes in the first round or two.
 This skill counters that in three ways:
 
 - **Scope rules.** The project records what is in and out of scope, and
-  which findings are settled, in `.claude/CLAUDE.md`. Every reviewer loads
-  that file automatically, including `/code-review` and ad hoc sessions.
+  which findings are settled, in `REVIEW.md`. A one-line pointer in
+  `CLAUDE.md` sends every review there, including `/code-review` and ad
+  hoc sessions, without loading the rules into sessions that are not
+  reviewing.
 - **Learning from rejections.** Users often don't know the scope they have
   in mind until a finding crosses it. Each rejection or downgrade is
   evidence of an unstated rule. The skill turns it into a general rule and
@@ -29,19 +31,25 @@ This skill counters that in three ways:
 
 ## Scope rules
 
-Rules live in a `## Review scope` section of `.claude/CLAUDE.md` at the
-repo root. Create the file or the section if needed. If the file already
-holds reviewer notes under other headings, leave them in place and add
-new rules beside them, in the same style. The section has two
-subsections:
+Rules live in `REVIEW.md` at the repo root, where people can read them
+too. The project's `CLAUDE.md` (at the root if it exists, otherwise
+`.claude/CLAUDE.md`) carries only this pointer:
 
 ```markdown
-## Review scope
+Before reviewing or critiquing content in this repo, read `REVIEW.md`.
+```
 
-Notes for automated reviewers of this branch's subject. They exist to
-keep reviews on target and to stop settled findings from coming back.
+Create `REVIEW.md` and the pointer if needed. If `REVIEW.md` already
+holds reviewer notes in another layout, leave them in place and add new
+rules beside them, in the same style. Otherwise use this layout:
 
-### Scope
+```markdown
+# Review scope
+
+Notes for reviewers, human or automated. They keep reviews on target
+and stop settled findings from coming back.
+
+## Scope
 
 - AUDIENCE AND PURPOSE: e.g. "docs/s3.md is a basic introduction for
   users who have never used S3."
@@ -49,12 +57,28 @@ keep reviews on target and to stop settled findings from coming back.
   the common path would hit. Do not report uncommon corner cases."
 - OUT OF SCOPE: one bullet per excluded area, with a short **Why:**.
 
-### Settled
+## Settled
 
 - One bullet or short subsection per settled finding: a claim that was
   verified (with the evidence: version, date, experiment) or a known gap
   left on purpose (with the reason).
+
+## Branch: BRANCH
+
+Rules for this branch's subject only. Prune once the branch is merged.
+
+### Scope
+
+### Settled
 ```
+
+The top-level **Scope** and **Settled** sections are durable: they hold
+for the repo's content after any one branch merges. A `## Branch: BRANCH`
+section, named for the branch, holds rules that matter only while that
+branch is under review, such as the bar for a first draft or an area the
+change deliberately leaves for later. Step 7 offers to prune it once the
+branch is merged. When in doubt, put a rule under the branch: pruning
+offers to promote it, while a stray durable rule is never reconsidered.
 
 Write rules for the general case. "Intelligent-Tiering archive tiers are
 out of scope beyond a one-line caveat" will catch next round's variants.
@@ -79,11 +103,27 @@ Use ISO dates.
 - Protection tags are kept the way `git gc` keeps unreachable objects for
   a grace period. Delete them only through the offer in step 7.
 
-### 1. Scope check (first round, and whenever the section is thin)
+### 1. Scope check (first round, and whenever the rules are thin)
 
-Read `.claude/CLAUDE.md` and any `## Review scope` section.
+If `CLAUDE.md` or `.claude/CLAUDE.md` has a `## Review scope` section,
+the layout before dev-workflow 0.3.0, offer to migrate it first:
 
-If there are no scope rules for what this branch changes, draft some
+- Show a table of its rules, each marked **durable** (keep in the
+  top-level sections), **branch** (move under `## Branch: NAME`), or
+  **drop** (about content already merged and no longer under review).
+  Infer the mark from what each rule is about and from
+  `git log -S` on its text; the user confirms or corrects the marks.
+- Write the confirmed rules into `REVIEW.md`, remove the section, and
+  add the pointer. Delete `.claude/CLAUDE.md` if nothing else is left
+  in it. Offer to move any other reviewer notes in the same file too.
+- Commit this alone, titled `Move review scope to REVIEW.md`. It lands
+  on the current branch and shows in its PR; if the user would rather
+  keep it out, stop so they can migrate on a branch of its own first.
+
+If the user declines, review with the old section as it stands.
+
+Read `REVIEW.md`. If there are no scope rules for what this branch
+changes, draft some
 before reviewing. Don't ask open-ended questions. Read the diff and
 propose concrete rules for the user to confirm or edit:
 
@@ -108,15 +148,16 @@ earlier rounds or by this session's view of the code. Its prompt must:
 
 - Name the branch and say to review `git diff BASE..HEAD`. Commits that
   are already on `main` are not under review.
-- Say to read and obey `.claude/CLAUDE.md`, especially `## Review scope`:
-  don't report anything that is out of scope or settled. The
-  `## Review scope` section may appear in the diff; it is instructions to
-  the reviewer, not content under review.
+- Say to read and obey `REVIEW.md`: the top-level sections and the
+  `## Branch:` section for this branch, ignoring other branches'
+  sections. Don't report anything that is out of scope or settled.
+  `REVIEW.md` may appear in the diff; it is instructions to the
+  reviewer, not content under review.
 - Ask for each finding:
   - file:line and a one-sentence statement of the problem;
   - **class**, exactly one of these three:
     - `error`: wrong or broken on an in-scope path, including anything
-      that breaks a requirement stated in `## Review scope`;
+      that breaks a requirement stated in `REVIEW.md`;
     - `gap`: something in scope is missing or unclear;
     - `polish`: wording or style;
   - **confidence**: `verified` (checked against code, source, or a
@@ -154,7 +195,8 @@ Then wait. Typical replies: "fix 1, 3", "2 caveat only", "4 out of scope",
 For each finding the user rejects, downgrades (for example "caveat
 only"), or answers with a reason ("this is a basic intro"), propose one
 rule. Base it on the reason, not the finding. Show the proposed rules as
-a short list and say where each would go (**Scope** or **Settled**). Add
+a short list and say where each would go: **Scope** or **Settled**, and
+durable or under this branch's section. Add
 the ones the user approves. Don't ask to add a rule that duplicates one
 already there; tighten the existing rule instead.
 
@@ -202,18 +244,31 @@ Report the new `git log --oneline BASE..HEAD`.
 ### 6. Next round
 
 Ask whether to run another round. If yes, go back to step 2. The new
-reviewer is a fresh subagent and loads the updated scope rules from disk,
-so there is no need to `/clear`. If the scope section changed a lot,
-re-read it before starting the round.
+reviewer is a fresh subagent and reads the updated scope rules from disk,
+so there is no need to `/clear`. If `REVIEW.md` changed a lot, re-read
+it before starting the round.
 
 When the user is done, list:
 
 - the protection tag created this session;
-- the scope rules added during the session;
+- the scope rules added during the session, durable and branch
+  separately;
 - branch commits whose message no longer describes what the fixups made
   of them. Offer to update those messages.
 
-### 7. Tag cleanup
+### 7. Cleanup
+
+#### Branch rules
+
+For each `## Branch: NAME` section in `REVIEW.md` other than the current
+branch's, check whether NAME is obsolete by the same test as tags below.
+For each obsolete section, show its rules and offer, rule by rule, to
+drop it or promote it to the durable sections. Rules that still hold for
+the merged content are worth promoting; most are not. Apply only what
+the user confirms, and commit it alone, titled
+`Prune review scope: NAME`.
+
+#### Tags
 
 List all `tNN` tags with `git for-each-ref refs/tags/t[0-9]*`. A tag is
 **obsolete** if its branch (the tag message) has a merged PR
