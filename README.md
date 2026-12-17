@@ -5,7 +5,7 @@ small plugins: a git release workflow, and project note-keeping.
 
 ## Install
 
-```
+```text
 /plugin marketplace add walkerh/claude-skills
 /plugin install dev-workflow@hale-skills
 /plugin install project-notes@hale-skills
