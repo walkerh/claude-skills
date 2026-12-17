@@ -17,8 +17,7 @@ The repo has three independently versioned components:
   identifier (`-beta.1`, `-dev.0`, not `-beta1`), so `beta.10` sorts
   after `beta.2`. Python's `.devN` and `b1` forms belong only in
   `pyproject.toml`. A pre-commit hook (`scripts/check_plugin_semver.py`)
-  enforces both rules; set it up with `.venv/bin/pre-commit install`
-  after `uv sync`.
+  enforces both rules.
 - A release version (no pre-release suffix, e.g. `0.2.0`) appears in
   exactly one commit: the one that sets it.
 - The first commit after a release must bump the plugin's version to the
@@ -46,3 +45,13 @@ The repo has three independently versioned components:
 - Not tagged.
 - After changing `pyproject.toml`, run `uv lock` and commit `uv.lock`
   with it.
+
+## Hooks
+
+pre-commit runs every check (Markdown, JSON, commit messages, ruff,
+plugin versions) from `.venv`. In each clone or worktree, after
+`uv sync`:
+
+```bash
+.venv/bin/pre-commit install --hook-type pre-commit --hook-type commit-msg
+```
