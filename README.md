@@ -41,7 +41,13 @@ unedited unless you share them:
 - **`PR #{id} {branch-name}` as the merge commit title.** The bare branch name,
   no owner prefix.
 - **`pyproject.toml` as the version source.** `bump-version` and `release`
-  are Python-project specific.
+  are Python-project specific. A project whose `pyproject.toml` version is
+  never released (this repo's names its Python tooling) sets
+  `[tool.dev-workflow] releases = false`: the release scripts then refuse,
+  and `merge-pr` merges a version change as an ordinary PR. Without the
+  setting, `merge-pr` treats a version change as a release only given a
+  `[build-system]` table, `v*` tags on origin, or a bump commit at the
+  PR's head; otherwise it warns and merges.
 - **Releases go through a PR, and the tag goes on main.** `bump-version`
   commits the bump as the last commit of a branch level with main; the PR
   merges with a merge commit (`scripts/merge-pr` refuses any other shape);

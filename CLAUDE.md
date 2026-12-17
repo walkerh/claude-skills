@@ -42,7 +42,9 @@ The repo has three independently versioned components:
 - No pre-releases. Any commit that changes the tooling (dependencies,
   tool configuration, or the lockfile) bumps the version in that same
   commit, usually the patch number (`0.1.1` → `0.1.2`).
-- Not tagged.
+- Not tagged. `[tool.dev-workflow] releases = false` says so, so
+  `bump-version` and `release-version` refuse here and `merge-pr`
+  merges a tooling bump as an ordinary PR. Bump it by hand.
 - After changing `pyproject.toml`, run `uv lock` and commit `uv.lock`
   with it.
 

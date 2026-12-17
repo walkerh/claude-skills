@@ -7,17 +7,23 @@
 Merge the current PR using GitHub CLI, optionally delete the remote branch,
 switch to main, pull the latest changes, and optionally delete the local branch.
 
-A PR that changes the version in pyproject.toml is a release PR (made with
-the dev-workflow plugin's bump-version). A version must name one tree, so
-such a PR is merged only if its last commit is "Bump version to VERSION",
-origin/main is an ancestor of it (the merge commit then changes no files),
-and GitHub's PR head is the local HEAD. After the merge, the release skill
-(release-version) tags the merge commit on main and publishes the release.
+In a project that releases from pyproject.toml, a PR that changes the
+version there is a release PR (made with the dev-workflow plugin's
+bump-version). A version must name one tree, so such a PR is merged only if
+its last commit is "Bump version to VERSION", origin/main is an ancestor of
+it (the merge commit then changes no files), and GitHub's PR head is the
+local HEAD. After the merge, the release skill (release-version) tags the
+merge commit on main and publishes the release.
 
 For the same reason, a PR that leaves the version alone is refused while
 main's version is a release that origin has tagged (vVERSION): commits
 after a release must move to a development version (X.Y.Z.devN, never
 released) first. A PR that starts one is not a release PR.
+
+A project releases when there is evidence of it: a [build-system] table,
+v* tags on origin, or a bump commit at the PR's head. Set
+[tool.dev-workflow] releases = false (or true) to override that. Without
+the evidence, a version change is merged with a warning.
 """
 
 import re
@@ -28,6 +34,7 @@ from pathlib import Path
 import click
 from plumbum import ProcessExecutionError
 from plumbum.cmd import gh, git
+from release_policy import DEV, NO_VERSION, NOT_RELEASE, UNCHANGED, classify, is_dev
 
 
 @click.command(context_settings={"help_option_names": ["-h", "--help"]})
@@ -137,22 +144,35 @@ def verify_release_shape() -> str | None:
     for a PR that leaves the version alone."""
     print("→ Checking for a version bump...")
     git("fetch", "--quiet", "origin", "main")
-    old = project_version("origin/main")
-    new = project_version("HEAD")
-    if new is None:
+    head_subject = git("log", "-1", "--format=%s").strip()
+    has_v_tags = bool(git("ls-remote", "--tags", "origin", "refs/tags/v*").strip())
+    try:
+        verdict = classify(
+            pyproject_at("origin/main"), pyproject_at("HEAD"), has_v_tags, head_subject
+        )
+    except ValueError as e:
+        print(f"✗ Error: {e}", file=sys.stderr)
+        sys.exit(1)
+    for warning in verdict.warnings:
+        print(f"⚠ Warning: {warning}", file=sys.stderr)
+    old, new = verdict.old, verdict.new
+    if verdict.kind == NO_VERSION:
         print("  No project version")
         return None
-    if new == old:
-        verify_not_released(old)
+    if verdict.kind == UNCHANGED:
+        if verdict.releases:
+            verify_not_released(old)
         print("  Not a release PR")
         return None
-    if is_dev(new):
+    if verdict.kind == DEV:
         print(f"  Starts development version {new}; not a release PR")
+        return None
+    if verdict.kind == NOT_RELEASE:
+        print(f"  Version {old} → {new}; not a release PR")
         return None
     print(f"  Release PR: {old} → {new}")
 
     problems = []
-    head_subject = git("log", "-1", "--format=%s").strip()
     if head_subject != f"Bump version to {new}":
         problems.append(
             f"the last commit is {head_subject!r}, not the bump; make the bump "
@@ -202,10 +222,6 @@ def verify_not_released(version: str) -> None:
     sys.exit(1)
 
 
-def is_dev(version: str) -> bool:
-    return re.search(r"\.dev\d+$", version) is not None
-
-
 def next_dev_version(version: str) -> str | None:
     """As release-version computes it: 1.2.3 -> 1.2.4.dev0,
     1.2.3rc1 -> 1.2.3rc2.dev0; None for other shapes."""
@@ -221,13 +237,13 @@ def next_dev_version(version: str) -> str | None:
     return ".".join(parts) + ".dev0"
 
 
-def project_version(ref: str) -> str | None:
-    """[project].version in pyproject.toml at ref, or None."""
+def pyproject_at(ref: str) -> dict | None:
+    """pyproject.toml at ref, parsed, or None if absent or unparseable."""
     rc, out, _ = git["show", f"{ref}:pyproject.toml"].run(retcode=None)
     if rc != 0:
         return None
     try:
-        return tomllib.loads(out).get("project", {}).get("version")
+        return tomllib.loads(out)
     except tomllib.TOMLDecodeError:
         return None
 

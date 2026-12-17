@@ -34,6 +34,22 @@ both hold the new version, so they must hold the same files:
 `merge-pr` refuses to merge a version-bump PR that breaks these rules, and
 `release-version` checks the tree again before tagging.
 
+## Projects that do not release
+
+Some projects keep a version in `pyproject.toml` that is never released,
+such as a repo that versions only its tooling there. They declare it:
+
+```toml
+[tool.dev-workflow]
+releases = false
+```
+
+The `bump-version` script then refuses; such a version is edited by hand.
+`merge-pr` merges a PR that changes it as an ordinary PR. Without the
+setting, `merge-pr` treats a version change as a release only on
+evidence: a `[build-system]` table, `v*` tags on origin, or a bump commit
+at the PR's head. Otherwise it warns and merges.
+
 ## Development versions
 
 Between releases the version is a development version, `X.Y.Z.devN`,

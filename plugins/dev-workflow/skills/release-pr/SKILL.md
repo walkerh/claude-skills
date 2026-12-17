@@ -41,8 +41,11 @@ merge title format. See the plugin README if any of those are unfamiliar.
 
    - Check whether the branch changes the project version: compare
      `version` in `git show origin/main:pyproject.toml` with the working
-     copy. If it does, this is a release PR, and it must have the shape
-     the `bump-version` skill describes:
+     copy. If it does, and the project releases (see "Projects that do
+     not release" in the `bump-version` skill; `[tool.dev-workflow]
+     releases = false` means it does not, and the PR is an ordinary one),
+     this is a release PR, and it must have the shape the `bump-version`
+     skill describes:
      - The last commit is `Bump version to VERSION` (`git log -1
        --format=%s`), with the release notes as its body.
      - The branch is level with main: `git fetch origin main`, then
