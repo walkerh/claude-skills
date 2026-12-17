@@ -21,10 +21,11 @@ form works when no other skill claims the name.
 
 | Skill | What it does |
 |---|---|
-| `bump-version` | Composes release notes from recent commits, then commits the version bump in `pyproject.toml` (and `uv.lock`) with the notes as its body, as the last commit of a release PR. Does not tag. |
+| `bump-version` | Composes release notes from recent commits, then commits the version bump in `pyproject.toml` (and `uv.lock`) or a plugin's `plugin.json` with the notes as its body, as the last commit of a release PR. Does not tag. |
 | `release-pr` | Generates the PR title, body, and merge commit message for the current branch, pushes, and opens the PR. For a release PR, first checks that the bump is the last commit and the branch is level with main. |
+| `land-pr` | User-invoked only. Prunes the branch's rules from `REVIEW.md` as its last commit (keeping a release PR's bump last), pushes, waits for CI, runs `merge-pr`, then offers to delete the branch's protection tags and fast-forward `claude`. |
 | `release` | After the release PR merges: checks that the version names a single tree and the lockfile is current, tags the merge commit on main with the notes, pushes the tag, and creates the GitHub Release. |
-| `review-fix` | Loops review rounds on the current branch, each by a fresh reviewer; fixes chosen findings as autosquashed fixups and turns rejected findings into scope rules in `REVIEW.md`, pruning rules for merged branches. |
+| `review-fix` | Loops review rounds on the current branch, each by a fresh reviewer; fixes chosen findings as autosquashed fixups and turns rejected findings into scope rules in `REVIEW.md`, pruning rules left by branches merged without `land-pr`. |
 | `validate-worktree` | Checks that the current environment meets Claude worktree requirements. |
 
 **These encode a specific set of conventions.** They will not fit your workflow
@@ -40,9 +41,12 @@ unedited unless you share them:
   git ignores, it will write an untracked file into your repo root.
 - **`PR #{id} {branch-name}` as the merge commit title.** The bare branch name,
   no owner prefix.
-- **`pyproject.toml` as the version source.** `bump-version` and `release`
-  are Python-project specific. A project whose `pyproject.toml` version is
-  never released (this repo's names its Python tooling) sets
+- **`pyproject.toml` or `plugin.json` as the version source.**
+  `bump-version` and `release` work on a Python project's `pyproject.toml`
+  or, with `--file`, a Claude Code plugin's `.claude-plugin/plugin.json`
+  (SemVer; tags `NAME-vVERSION`; pre-releases are working versions, never
+  released). One version per release PR. A project whose `pyproject.toml`
+  version is never released (this repo's names its Python tooling) sets
   `[tool.dev-workflow] releases = false`: the release scripts then refuse,
   and `merge-pr` merges a version change as an ordinary PR. Without the
   setting, `merge-pr` treats a version change as a release only given a
@@ -53,11 +57,12 @@ unedited unless you share them:
   merges with a merge commit (`scripts/merge-pr` refuses any other shape);
   then `release` tags the merge commit. A version names
   exactly one tree: the bump commit and the merge commit share both, and
-  `release` refuses otherwise. Tags are `vVERSION`; the release notes live in
-  the bump commit's body and become the tag message and the GitHub Release.
-  Right after a release, the work branch starts a development version
-  (`X.Y.Z.devN`, never released), so no later commit carries the released
-  version; `merge-pr` refuses a PR that changes files without one.
+  `release` refuses otherwise. The release notes live in the bump commit's
+  body and become the tag message and the GitHub Release. Right after a
+  release, the work branch starts a development version (`X.Y.Z.devN`, or
+  a plugin pre-release), so no later commit carries the released version;
+  `merge-pr` refuses a PR that changes files (for a plugin, files in its
+  directory) without one.
 - **Fixup commits, autosquashed.** `review-fix` folds each fix into the branch
   commit it corrects, using `git rebase --autosquash` (Git 2.44 or later).
   Before each session it tags the current head `tNN` so the original can be
@@ -72,8 +77,10 @@ plugin is enabled.
 
 `scripts/` holds scripts you run yourself, deliberately kept off Claude's
 `PATH`. `merge-pr` merges the current branch's PR with the subject and body
-from `local/merge.txt`, checks the release shape above, and cleans up the
-branch. It is a `uv run` script; symlink it from a directory on your `PATH`.
+from `local/merge.txt`, checks that GitHub's PR head is the local `HEAD`
+and that a release PR has the shape above, and cleans up the branch. It is
+a `uv run` script; symlink it from a directory on your `PATH`. The
+`land-pr` skill runs it too, but only when you invoke that skill.
 
 ### `project-notes`
 

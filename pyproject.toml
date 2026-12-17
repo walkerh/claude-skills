@@ -1,6 +1,6 @@
 [project]
 name = "claude-skills"
-version = "0.1.6"
+version = "0.1.7"
 description = "Claude Code skills for git release workflow and project note-keeping"
 requires-python = ">=3.11"
 
@@ -21,7 +21,7 @@ releases = false
 
 [tool.pytest.ini_options]
 testpaths = ["plugins", "tests"]
-pythonpath = ["scripts", "plugins/dev-workflow/scripts"]
+pythonpath = ["scripts", "plugins/dev-workflow/scripts", "plugins/dev-workflow/bin"]
 addopts = "-q"
 
 [tool.ruff]
@@ -42,6 +42,7 @@ extend-include = [
 "plugins/project-notes/skills/transcript/scripts/transcript_to_text.py" = "py38"
 "plugins/dev-workflow/bin/bump-version" = "py38"
 "plugins/dev-workflow/bin/release-version" = "py38"
+"plugins/dev-workflow/bin/version_file.py" = "py38"
 
 [tool.ruff.lint.per-file-ignores]
 "plugins/project-notes/skills/transcript/scripts/transcript_to_text.py" = ["FA100"]

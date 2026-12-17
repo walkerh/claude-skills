@@ -6,6 +6,8 @@ import pytest
 from gitutil import commit_file, git
 
 PYPROJECT = '[project]\nname = "demo"\nversion = "0.1.0"\n'
+PLUGIN_DIR = "plugins/demo"
+PLUGIN_JSON = '{\n  "name": "demo",\n  "version": "0.1.0"\n}\n'
 
 
 @pytest.fixture
@@ -34,3 +36,15 @@ def repo(tmp_path, origin):
     commit_file(path, "pyproject.toml", PYPROJECT, "Initial")
     git(path, "push", "-q", "-u", "origin", "main")
     return path
+
+
+@pytest.fixture
+def plugin_repo(repo):
+    """The scratch repo with a plugin at PLUGIN_DIR, committed and pushed,
+    and a pyproject.toml whose version is not released."""
+    text = PYPROJECT + "\n[tool.dev-workflow]\nreleases = false\n"
+    commit_file(repo, "pyproject.toml", text, "Tooling only")
+    (repo / PLUGIN_DIR / ".claude-plugin").mkdir(parents=True)
+    commit_file(repo, f"{PLUGIN_DIR}/.claude-plugin/plugin.json", PLUGIN_JSON, "Plugin")
+    git(repo, "push", "-q")
+    return repo

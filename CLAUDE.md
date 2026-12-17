@@ -1,5 +1,7 @@
 # CLAUDE.md
 
+Before reviewing or critiquing content in this repo, read `REVIEW.md`.
+
 ## Versions
 
 The repo has three independently versioned components:
@@ -18,8 +20,9 @@ The repo has three independently versioned components:
   after `beta.2`. Python's `.devN` and `b1` forms belong only in
   `pyproject.toml`. A pre-commit hook (`scripts/check_plugin_semver.py`)
   enforces both rules.
-- A release version (no pre-release suffix, e.g. `0.2.0`) appears in
-  exactly one commit: the one that sets it.
+- A release version (no pre-release suffix, e.g. `0.2.0`) names exactly
+  one tree: the bump commit that sets it, and the PR's merge commit,
+  which holds the same files.
 - The first commit after a release must bump the plugin's version to the
   next pre-release, chosen by the change: patch for a fix, minor for a
   feature, major for a breaking change (e.g. `0.2.0` → `0.3.0-beta.1`
@@ -30,10 +33,15 @@ The repo has three independently versioned components:
   as a pre-release. Use it when the change is not yet known: start at
   the next patch, and replace it with a `-beta.N` or release version
   once the change is chosen.
+- Release a plugin with the plugin's own workflow, one plugin per
+  release PR: `bump-version --file plugins/NAME VERSION` as the PR's last
+  commit (`Bump NAME to VERSION`, notes in the body), `release-pr`,
+  `merge-pr` (or `land-pr`), then `release-version --file plugins/NAME`
+  on main.
 - Release tags are annotated and named with the plugin name, `-v`, and
-  the version, e.g. `dev-workflow-v0.2.0`, on the commit that sets the
-  release version. A commit that releases both plugins gets one tag for
-  each.
+  the version, e.g. `dev-workflow-v0.3.0`, on the PR's merge commit on
+  main. (`dev-workflow-v0.2.0`, from before this rule, is on its bump
+  commit.)
 
 ### Python tooling
 

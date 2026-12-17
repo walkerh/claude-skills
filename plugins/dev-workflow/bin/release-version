@@ -3,73 +3,77 @@
 release-version: Tag the merged version bump on main and publish it.
 
 Usage:
-    release-version [--dry-run]
+    release-version [--file PATH] [--dry-run]
 
-Run on main after the PR whose last commit is "Bump version to VERSION"
-(made by bump-version) has been merged with a merge commit. In order:
+Run on main after the PR whose last commit is the bump (made by
+bump-version) has been merged with a merge commit. --file names the
+version file as bump-version takes it: pyproject.toml (the default), a
+plugin's .claude-plugin/plugin.json, or the directory holding one. In
+order:
 
     1. Checks that main is checked out, clean, and level with origin/main.
-    2. Reads VERSION from pyproject.toml and finds the commit that set it.
-       Its subject must be "Bump version to VERSION"; its body holds the
-       release notes.
+    2. Reads VERSION from the version file and finds the commit that set
+       it. Its subject must be "Bump version to VERSION" ("Bump NAME to
+       VERSION" for a plugin); its body holds the release notes.
     3. Checks that VERSION names a single tree: the bump commit and every
        commit from it to HEAD have HEAD's tree. (The merge commit and the
        bump commit share one version, so they must share one tree.)
-    4. If git tracks uv.lock, checks it with `uv lock --check`.
-    5. Creates the annotated tag vVERSION on HEAD, with the release notes
-       as its message, and pushes it to origin.
+    4. For pyproject.toml, if git tracks uv.lock, checks it with
+       `uv lock --check`.
+    5. Creates the annotated tag (vVERSION, or NAME-vVERSION for a
+       plugin) on HEAD, with the release notes as its message, and pushes
+       it to origin.
     6. If origin is on GitHub, creates a GitHub Release from the tag: the
-       notes' first line as the title, the rest as the body. A pre-release
-       (a, b, rc) is marked as a pre-release.
-    7. Prints the development version to start next (bump-version
-       X.Y.Z.devN), so commits after the release do not carry its version.
+       notes' first line as the title, the rest as the body. A PEP 440
+       pre-release (a, b, rc) is marked as a pre-release.
+    7. Prints the development version to start next, so commits after the
+       release do not carry its version.
 
-A development version (.devN) is never released: release-version refuses
-one. It also refuses when pyproject.toml sets [tool.dev-workflow]
-releases = false. --dry-run runs the checks and prints what would be done. A step
-already done (the tag at HEAD, the tag on origin, the GitHub Release) is
-skipped, so a run that failed partway can be repeated.
+A development version (.devN, or a plugin's SemVer pre-release) is never
+released: release-version refuses one. It also refuses when
+pyproject.toml sets [tool.dev-workflow] releases = false. --dry-run runs
+the checks and prints what would be done. A step already done (the tag
+at HEAD, the tag on origin, the GitHub Release) is skipped, so a run that
+failed partway can be repeated.
 """
 
-import re
 import shutil
 import subprocess
 import sys
-from pathlib import Path
 
-VERSION_RE = re.compile(r'^version\s*=\s*"([^"]*)"', re.MULTILINE)
-PRERELEASE_RE = re.compile(r"(a|b|rc)\d*$", re.IGNORECASE)
-DEV_RE = re.compile(r"\.dev\d+$")
-RELEASES_FALSE_RE = re.compile(r"releases\s*=\s*false$")
-# A release, optionally with a pre-release segment: 1.2.3, 1.2.3rc1.
-RELEASE_RE = re.compile(r"(\d+(?:\.\d+)*)(?:(a|b|rc)(\d+))?")
+from version_file import PYPROJECT, VersionFile
+
 MAIN = "main"
+USAGE = "usage: release-version [--file PATH] [--dry-run]"
 
 
 def main():
-    args = sys.argv[1:]
-    if args not in ([], ["--dry-run"]):
-        die("usage: release-version [--dry-run]")
-    dry_run = bool(args)
+    path, dry_run = parse_args(sys.argv[1:])
+    vf = VersionFile(path)
 
     check_main()
-    pyproject_text = Path("pyproject.toml").read_text()
-    if releases_disabled(pyproject_text):
+    if not vf.path.exists():
+        die(f"{vf} not found")
+    text = vf.path.read_text()
+    if vf.releases_disabled(text):
         die(
-            "pyproject.toml sets [tool.dev-workflow] releases = false, so its "
+            f"{vf} sets [tool.dev-workflow] releases = false, so its "
             "version is not released"
         )
-    version = read_version(pyproject_text)
-    if DEV_RE.search(version):
+    version = vf.version_in(text)
+    if version is None:
+        die(f"no version found in {vf}")
+    if vf.is_dev(version):
         die(
             f"{version} is a development version, which is never released; "
             "bump to a release version with bump-version in a release PR"
         )
-    tag = "v" + version
-    bump = find_bump_commit(version)
-    notes = bump_notes(bump, version)
+    tag = vf.tag(version)
+    bump = find_bump_commit(vf, version)
+    notes = bump_notes(vf, bump, version)
     check_single_tree(bump, version)
-    check_lockfile()
+    if not vf.plugin:
+        check_lockfile()
     github = is_github_origin()
     if github and shutil.which("gh") is None:
         die("origin is on GitHub but gh is not on PATH")
@@ -78,7 +82,7 @@ def main():
     tagged = check_local_tag(tag, head)
     pushed = check_remote_tag(tag, tagged)
     released = github and release_exists(tag)
-    prerelease = bool(PRERELEASE_RE.search(version))
+    prerelease = vf.is_prerelease(version)
 
     print(f"Version {version}: bump {bump[:12]}, release {head[:12]}")
     steps = [
@@ -103,7 +107,25 @@ def main():
     if github and not released:
         create_release(tag, notes, prerelease)
     print(f"Released {tag}.")
-    print(next_dev_message(version))
+    print(next_dev_message(vf, version))
+
+
+def parse_args(args):
+    """(version file path, dry_run) from the command line."""
+    path = PYPROJECT
+    dry_run = False
+    rest = list(args)
+    while rest:
+        arg = rest.pop(0)
+        if arg == "--dry-run":
+            dry_run = True
+        elif arg == "--file" and rest:
+            path = rest.pop(0)
+        elif arg.startswith("--file="):
+            path = arg.split("=", 1)[1]
+        else:
+            die(USAGE)
+    return path, dry_run
 
 
 # Checks
@@ -122,42 +144,22 @@ def check_main():
         die(f"{MAIN} is not level with origin/{MAIN}; pull or push first")
 
 
-def releases_disabled(pyproject_text):
-    """True if pyproject.toml sets [tool.dev-workflow] releases = false.
-    A line scan, as the python3 on PATH may predate tomllib."""
-    section = None
-    for line in pyproject_text.splitlines():
-        line = line.split("#", 1)[0].strip()
-        if line.startswith("["):
-            section = line.replace(" ", "")
-        elif section == "[tool.dev-workflow]" and RELEASES_FALSE_RE.match(line):
-            return True
-    return False
-
-
-def read_version(pyproject_text):
-    match = VERSION_RE.search(pyproject_text)
-    if not match:
-        die('no version = "..." field found in pyproject.toml')
-    return match.group(1)
-
-
-def find_bump_commit(version):
-    """The newest commit whose pyproject.toml has VERSION while none of its
+def find_bump_commit(vf, version):
+    """The newest commit whose version file has VERSION while none of its
     parents' does: the commit that set it."""
-    commits = git("log", "--format=%H", "--full-history", "--", "pyproject.toml")
+    commits = git("log", "--format=%H", "--full-history", "--", str(vf.path))
     for commit in commits.split():
-        if version_at(commit) != version:
+        if version_at(vf, commit) != version:
             continue
         parents = git("rev-parse", commit + "^@").split()
-        if all(version_at(p) != version for p in parents):
+        if all(version_at(vf, p) != version for p in parents):
             return commit
     die(f"no commit sets version {version}")
 
 
-def bump_notes(bump, version):
+def bump_notes(vf, bump, version):
     subject = git("log", "-1", "--format=%s", bump)
-    expected = f"Bump version to {version}"
+    expected = vf.bump_subject(version)
     if subject != expected:
         die(
             f"{bump[:12]} sets the version but its subject is {subject!r}, "
@@ -241,50 +243,32 @@ def create_release(tag, notes, prerelease):
     run("gh", "release", "create", tag, "--verify-tag", *flags)
 
 
-def next_dev_message(version):
-    nxt = next_dev_version(version)
+def next_dev_message(vf, version):
+    nxt = vf.next_dev_version(version)
     if nxt is None:
         return (
-            "Next: start a .devN version as the first commit on your work "
-            "branch (bump-version X.Y.Z.devN)."
+            "Next: start a development version as the first commit on your "
+            f"work branch ({vf.bump_command('DEV_VERSION')})."
         )
     return (
-        f"Next: start {nxt} as the first commit on your work branch: bump-version {nxt}"
+        f"Next: start {nxt} as the first commit on your work branch: "
+        f"{vf.bump_command(nxt)}"
     )
-
-
-def next_dev_version(version):
-    """The development version that sorts after VERSION and before any
-    release that can follow it: the next patch's .dev0 after a final
-    release (1.2.3 -> 1.2.4.dev0, 1.0 -> 1.0.1.dev0), the next
-    pre-release's after a pre-release (1.2.3rc1 -> 1.2.3rc2.dev0). None
-    for other shapes (post-releases, local versions)."""
-    match = RELEASE_RE.fullmatch(version)
-    if not match:
-        return None
-    release, pre, pre_n = match.groups()
-    if pre:
-        return f"{release}{pre}{int(pre_n) + 1}.dev0"
-    parts = release.split(".")
-    parts += ["0"] * (3 - len(parts))
-    parts[-1] = str(int(parts[-1]) + 1)
-    return ".".join(parts) + ".dev0"
 
 
 # Helpers
 
 
-def version_at(commit):
+def version_at(vf, commit):
     result = subprocess.run(
-        ["git", "show", f"{commit}:pyproject.toml"],
+        ["git", "show", f"{commit}:{vf.path.as_posix()}"],
         capture_output=True,
         text=True,
         check=False,
     )
     if result.returncode != 0:
         return None
-    match = VERSION_RE.search(result.stdout)
-    return match.group(1) if match else None
+    return vf.version_in(result.stdout)
 
 
 def git(*args):
